@@ -6,7 +6,7 @@ DESCRIPTION = "Summit SOM Rescue Manufacturing Provisioning USB Boot initramfs H
 
 LICENSE = "Ezurio-Clause"
 
-inherit core-image
+inherit core-image serial-autologin-root
 
 export IMAGE_BASENAME = "${PN}"
 
