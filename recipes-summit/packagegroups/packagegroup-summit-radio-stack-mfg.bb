@@ -11,17 +11,23 @@ SUMMIT_SOM_RADIO_TYPE ?= "none"
 
 PACKAGECONFIG ?= "${SUMMIT_SOM_RADIO_TYPE}"
 
-PACKAGECONFIG[none] = ""
+PACKAGECONFIG[none] = ",,,${RADIO_MFG_NO_WIFI_PACKAGES}"
 PACKAGECONFIG[60-sdio-uart] = ",,,60-radio-firmware-sdio-uart ${RADIO_MFG_60_PACKAGES}"
 PACKAGECONFIG[60-sdio-sdio] = ",,,60-radio-firmware-sdio-sdio ${RADIO_MFG_60_PACKAGES}"
 PACKAGECONFIG[60-som8mp] = ",,,som8mp-radio-firmware ${RADIO_MFG_60_PACKAGES} ${RADIO_MFG_60_ADAPTIVE}"
 PACKAGECONFIG[if513-div] = ",,,if513-sdio-div-firmware summit-regif513 ${RADIO_MFG_IFX_PACKAGES}"
 PACKAGECONFIG[if513-sa] = ",,,if513-sdio-sa-firmware summit-regif513 ${RADIO_MFG_IFX_PACKAGES}"
 PACKAGECONFIG[if573] = ",,,if573-sdio-firmware summit-regif573 ${RADIO_MFG_IFX_PACKAGES}"
+PACKAGECONFIG[mt320] = ",,,mt320-firmware ${RADIO_MFG_MTK_PACKAGES}"
 PACKAGECONFIG[nx61x-1216] = ",,,nx61x-firmware-1216-serdev ${RADIO_MFG_NX_PACKAGES}"
 PACKAGECONFIG[nx61x-1218] = ",,,nx61x-firmware-1218-serdev ${RADIO_MFG_NX_PACKAGES}"
 PACKAGECONFIG[ti351] = ",,,ti351-firmware ${RADIO_MFG_TI_PACKAGES}"
 PACKAGECONFIG[dvk-combo] = ",,,${RADIO_MFG_COMBO_PACKAGES}"
+
+RADIO_MFG_NO_WIFI_PACKAGES = " \
+    summit-networkmanager \
+    summit-networkmanager-nmcli \
+    "
 
 RADIO_MFG_COMMON_PACKAGES = " \
     summit-supplicant \
@@ -29,6 +35,11 @@ RADIO_MFG_COMMON_PACKAGES = " \
     summit-networkmanager \
     summit-networkmanager-wifi \
     summit-networkmanager-nmcli \
+    "
+
+RADIO_MFG_MTK_PACKAGES = " \
+    mt320-firmware \
+    ${RADIO_MFG_COMMON_PACKAGES} \
     "
 
 RADIO_MFG_60_ADAPTIVE = " \

@@ -1,7 +1,5 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
-inherit summit-kernel-dtbo-check
-
 SRC_URI:append:summitsom = " \
     file://0001-ts3a227-jack.patch \
     file://0006-sound_ts3a227_support.patch \
@@ -46,7 +44,6 @@ SRC_URI:append:summitsom = " \
     file://0081-Lontium-LT9611C-UXD-UXE-LT2611UXD-UXE.patch \
     file://0082-drm-imx-dw_mipi_dsi-defer-component_add-to-host-a.patch \
     file://0085-drm-imx-sec_mipi_dsim-defer-component_add-to-host-a.patch \
-    file://dts \
     ${KERNEL_CONFIG_SUMMIT} \
     "
 
@@ -61,8 +58,6 @@ SRC_URI:append:summitsom-rescue = " \
 SRC_URI:append:summitsom-initramfs = " \
     file://kernel-initramfs.cfg \
     "
-
-KERNEL_DTC_FLAGS:append:summitsom = " ${@' -@' if d.getVar('KERNEL_DEVICETREE').find('.dtbo') else ''}"
 
 KERNEL_CONFIG_SUMMIT:mx8mm-generic-bsp = "file://nitrogen_imx8mm_defconfig"
 KERNEL_CONFIG_SUMMIT:mx8mp-generic-bsp = "file://nitrogen_imx8mp_defconfig"
@@ -84,10 +79,6 @@ RRECOMMENDS:${KERNEL_PACKAGE_NAME}-base:summitsom = ""
 python __anonymous() {
     if 'summitsom' in d.getVar('OVERRIDES', True).split(':'):
         d.setVarFlag('do_copy_defconfig', 'noexec', '1')
-}
-
-do_patch:append:summitsom () {
-    cp -af -t "${S}/arch/arm64/boot" "${UNPACKDIR}/dts"
 }
 
 # Build SDMA firmware into kernel

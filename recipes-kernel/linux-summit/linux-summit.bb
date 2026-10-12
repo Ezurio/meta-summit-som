@@ -11,7 +11,7 @@ inherit ${@oe.utils.ifelse( \
 SRC_URI = "${SUMMIT_EXTERNAL_GIT_URI}/wb-kernel.git;${SUMMIT_EXTERNAL_GIT_SUFFIX}"
 SRC_URI:summit-internal = "${SUMMIT_INTERNAL_GIT_URI}/cp_linux-wb45n-kernel.git;${SUMMIT_INTERNAL_GIT_SUFFIX}"
 
-KERNEL_DTC_FLAGS += "${@' -@' if d.getVar('KERNEL_DEVICETREE').find('.dtbo') else ''}"
+KERNEL_DTC_FLAGS += "${@' -@' if '.dtbo' in (d.getVar('KERNEL_DEVICETREE') or '') else ''}"
 
 KERNEL_VERSION_SANITY_SKIP = "1"
 

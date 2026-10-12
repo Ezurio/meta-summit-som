@@ -1,7 +1,5 @@
 FILESEXTRAPATHS:prepend:summitsom := "${THISDIR}/${PN}-6.18:"
 
-inherit summit-kernel-dtbo-check
-
 SRC_URI:append:summitsom = " \
     file://0001-ts3a227-jack.patch \
     file://0002-ts3a227-irq.patch \
@@ -36,7 +34,6 @@ SRC_URI:append:summitsom = " \
     file://0077-usb-dwc3-run-gadget-disconnect-from-sleepable-suspen.patch \
     file://0078-usb-dwc3-gadget-Fix-use-after-free-in-dwc3_gadget_fr.patch \
     file://0079-usb-dwc3-clear-forceRM-when-issuing-EndTransfer.patch \
-    file://dts \
     "
 
 SRC_URI:append:summitsom-initramfs = " \
@@ -47,7 +44,10 @@ KERNEL_CONFIG_FRAGMENTS:append:summitsom-initramfs = " \
     ${UNPACKDIR}/kernel-initramfs.cfg \
     "
 
-KERNEL_DTC_FLAGS:append:summitsom = " ${@' -@' if d.getVar('KERNEL_DEVICETREE').find('.dtbo') else ''}"
+# DTBs and overlays are built by summit-device-trees (virtual/dtb)
+KERNEL_DEVICETREE:summitsom = ""
+# Revert meta-ti's /boot/dtb so no empty directory is installed
+KERNEL_DTBDEST:summitsom = "${KERNEL_IMAGEDEST}"
 
 KERNEL_CONFIG_SUMMIT:am62xx = "k3-am625-carbon_defconfig"
 KERNEL_CONFIG_SUMMIT:am62lxx = "k3-am62l-carbon_defconfig"
@@ -59,14 +59,6 @@ KERNEL_DEFCONFIG:summitsom = "file://${KERNEL_CONFIG_SUMMIT}"
 
 # Remove kernel binary from rootfs
 RRECOMMENDS:${KERNEL_PACKAGE_NAME}-base:summitsom = ""
-
-python do_patch:append:summitsom () {
-    bb.build.exec_func('do_copy_dts', d)
-}
-
-do_copy_dts () {
-    cp -af -t "${S}/arch/arm64/boot" "${UNPACKDIR}/dts"
-}
 
 do_configure:prepend:summitsom() {
     cp -f "${UNPACKDIR}/${KERNEL_CONFIG_SUMMIT}" "${UNPACKDIR}/defconfig"
