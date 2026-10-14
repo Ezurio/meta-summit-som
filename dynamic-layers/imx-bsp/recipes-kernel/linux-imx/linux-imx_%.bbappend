@@ -44,6 +44,7 @@ SRC_URI:append:summitsom = " \
     file://0081-Lontium-LT9611C-UXD-UXE-LT2611UXD-UXE.patch \
     file://0082-drm-imx-dw_mipi_dsi-defer-component_add-to-host-a.patch \
     file://0085-drm-imx-sec_mipi_dsim-defer-component_add-to-host-a.patch \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     ${KERNEL_CONFIG_SUMMIT} \
     "
 

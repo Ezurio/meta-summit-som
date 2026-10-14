@@ -34,6 +34,7 @@ SRC_URI:append:summitsom = " \
     file://0077-usb-dwc3-run-gadget-disconnect-from-sleepable-suspen.patch \
     file://0078-usb-dwc3-gadget-Fix-use-after-free-in-dwc3_gadget_fr.patch \
     file://0079-usb-dwc3-clear-forceRM-when-issuing-EndTransfer.patch \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     "
 
 SRC_URI:append:summitsom-initramfs = " \
