@@ -64,10 +64,8 @@ print_regdomain() {
 }
 
 overlay_append() {
-    ! printf '%s\n' "${overlay_names}" | grep -qFx -- "${1}" || \
-        die "Overlay already set: ${1}"
-    overlay_names="${overlay_names}${overlay_names:+
-}${1}"
+    overlay_names=$(printf '%s\n%s\n' "${overlay_names}" "${1}" |
+        awk 'NF && !seen[$0]++')
 }
 
 overlay_remove() {
