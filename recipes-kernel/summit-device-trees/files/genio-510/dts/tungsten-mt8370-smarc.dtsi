@@ -331,6 +331,12 @@
 	};
 };
 
+&efuse {
+	mac_address: mac-address@52a {
+		reg = <0x52a 0x6>;
+	};
+};
+
 &eth {
 	phy-mode ="rgmii-id";
 	phy-handle = <&ethernet_phy0>;
@@ -341,6 +347,9 @@
 	snps,reset-active-low;
 	snps,reset-delays-us = <0 11000 1000>;
 	status = "okay";
+
+	nvmem-cells = <&mac_address>;
+	nvmem-cell-names = "mac-address";
 
 	mdio {
 		compatible = "snps,dwmac-mdio";
@@ -759,6 +768,11 @@
 	eth1: ethernet@1 {
 		compatible = "usb424,7850";
 		reg = <1>;
+
+		nvmem-cells = <&mac_address>;
+		nvmem-cell-names = "mac-address";
+		nvmem-mac-offset = <1>;
+
 		#address-cells = <1>;
 		#size-cells = <0>;
 
