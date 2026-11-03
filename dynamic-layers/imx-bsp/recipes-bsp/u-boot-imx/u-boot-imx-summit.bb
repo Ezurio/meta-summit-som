@@ -11,9 +11,13 @@ SRC_URI = "${SUMMIT_EXTERNAL_GIT_URI}/u-boot-som.git;${SUMMIT_EXTERNAL_GIT_SUFFI
 SRC_URI:summit-internal = "${SUMMIT_INTERNAL_GIT_URI}/cp_linux-u-boot-som60.git;${SUMMIT_INTERNAL_GIT_SUFFIX}"
 
 SRC_URI:append:summitsom-usb-boot = " \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
+"
+
+# i.MX8M has dedicated USB defconfigs, the i.MX9 uses fragments
+SRC_URI:append:summitsom-usb-boot:mx9-generic-bsp = " \
     file://uboot-usb.cfg \
     file://uboot-mfg.cfg \
-    ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
 "
 
 S = "${WORKDIR}/git"
@@ -61,3 +65,19 @@ do_compile:prepend:mx95-generic-bsp() {
 }
 
 COMPATIBLE_MACHINE = "(imx-generic-bsp)"
+
+# Optional, override the RAM variant chosen by the defconfig. Set it to the
+# Kconfig symbol of the variant without CONFIG_, for example
+# SUMMIT_UBOOT_DDR_CONFIG = "NITROGEN_IMX8MM_2GB"
+# SUMMIT_UBOOT_DDR_CONFIG = "NITROGEN_IMX8MP_2GB_R1"
+SUMMIT_UBOOT_DDR_CONFIG ?= ""
+
+do_configure:append() {
+    if [ -n "${SUMMIT_UBOOT_DDR_CONFIG}" ]; then
+        echo "CONFIG_${SUMMIT_UBOOT_DDR_CONFIG}=y" > ${B}/ddr-variant.cfg
+        merge_config.sh -m -O ${B} ${B}/.config ${B}/ddr-variant.cfg
+        yes '' | oe_runmake -C ${S} O=${B} oldconfig
+        grep -q "^CONFIG_${SUMMIT_UBOOT_DDR_CONFIG}=y" ${B}/.config || \
+            bbfatal "SUMMIT_UBOOT_DDR_CONFIG ${SUMMIT_UBOOT_DDR_CONFIG} is not a valid choice for ${UBOOT_MACHINE}"
+    fi
+}
