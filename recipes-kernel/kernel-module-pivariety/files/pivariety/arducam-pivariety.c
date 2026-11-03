@@ -1021,6 +1021,9 @@ static const struct {
 };
 
 static int pivariety_g_frame_interval(struct v4l2_subdev *sd,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+				      struct v4l2_subdev_state *sd_state,
+#endif
 				      struct v4l2_subdev_frame_interval *fi)
 {
 	struct pivariety *pivariety = to_pivariety(sd);
@@ -1049,11 +1052,16 @@ static int pivariety_g_frame_interval(struct v4l2_subdev *sd,
 }
 
 static const struct v4l2_subdev_video_ops pivariety_video_ops = {
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 8, 0)
 	.g_frame_interval = pivariety_g_frame_interval,
+#endif
 	.s_stream = pivariety_set_stream,
 };
 
 static const struct v4l2_subdev_pad_ops pivariety_pad_ops = {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
+	.get_frame_interval = pivariety_g_frame_interval,
+#endif
 	.enum_mbus_code = pivariety_enum_mbus_code,
 	.get_fmt = pivariety_get_fmt,
 	.set_fmt = pivariety_set_fmt,
