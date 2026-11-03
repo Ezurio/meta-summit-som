@@ -45,6 +45,7 @@ SRC_URI:append:summitsom = " \
     file://0082-drm-imx-dw_mipi_dsi-defer-component_add-to-host-a.patch \
     file://0085-drm-imx-sec_mipi_dsim-defer-component_add-to-host-a.patch \
     file://0086-ASoC-fsl_sai-constrain-rates-to-MCLK-sources.patch \
+    file://0094-media-i2c-ov5645-report-frame-interval.patch \
     file://0098-of-net-add-nvmem-mac-offset.patch \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     ${KERNEL_CONFIG_SUMMIT} \
