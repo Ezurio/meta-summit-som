@@ -14,12 +14,6 @@ SRC_URI:append:summitsom-usb-boot = " \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
 "
 
-# i.MX8M has dedicated USB defconfigs, the i.MX9 uses fragments
-SRC_URI:append:summitsom-usb-boot:mx9-generic-bsp = " \
-    file://uboot-usb.cfg \
-    file://uboot-mfg.cfg \
-"
-
 S = "${WORKDIR}/git"
 B = "${WORKDIR}/build"
 
