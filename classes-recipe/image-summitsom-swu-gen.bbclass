@@ -26,10 +26,6 @@ SWUPDATE_SIGNING:summit-secure ?= "CMS"
 SWUPDATE_PRIVATE_KEY:summit-secure = "${SIG_KEY_PATH}/update_signing.key"
 SWUPDATE_CMS_KEY:summit-secure = "${SIG_KEY_PATH}/update_signing.key"
 SWUPDATE_CMS_CERT:summit-secure = "${SIG_SUPPORT_PATH}/update_signing.crt"
-# Tungsten does not use SIG_SUPPORT_PATH/SIG_KEY_PATH yet.
-SWUPDATE_PRIVATE_KEY:summit-secure:summitsom-genio = "${UBOOT_SIGN_KEYDIR}/update_signing.key"
-SWUPDATE_CMS_KEY:summit-secure:summitsom-genio = "${UBOOT_SIGN_KEYDIR}/update_signing.key"
-SWUPDATE_CMS_CERT:summit-secure:summitsom-genio = "${UBOOT_SIGN_KEYDIR}/update_signing.crt"
 
 # Devices pin update_signing.crt, so fail early if it is missing or does not
 # match the key.

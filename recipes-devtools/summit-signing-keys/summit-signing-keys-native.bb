@@ -53,6 +53,30 @@ do_install() {
         ;;
     esac
 
+    case " ${CLOUD_HSM_REQUIRED_ROLES} " in
+    *" EFUSE "*)
+        summit_signing_keys_wrap \
+            "${@summit_key_provider_token_label(d.getVar('HSM_EFUSE_KEY_ID'))}" \
+            "$keydir/efuse.pem" EFUSE
+        ;;
+    esac
+
+    case " ${CLOUD_HSM_REQUIRED_ROLES} " in
+    *" DA "*)
+        summit_signing_keys_wrap \
+            "${@summit_key_provider_token_label(d.getVar('HSM_DA_KEY_ID'))}" \
+            "$keydir/da.pem" DA
+        ;;
+    esac
+
+    case " ${CLOUD_HSM_REQUIRED_ROLES} " in
+    *" ROT "*)
+        summit_signing_keys_wrap \
+            "${@summit_key_provider_token_label(d.getVar('HSM_ROT_KEY_ID'))}" \
+            "$keydir/rot_key.pem" ROT
+        ;;
+    esac
+
     summit_signing_keys_wrap \
         "${@summit_key_provider_token_label(d.getVar('HSM_UPDATE_KEY_ID'))}" \
         "$keydir/update_signing.key" update

@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chris Trowbridge <chris.trowbridge@ezurio.com>
+Date: Thu, 5 Nov 2026 00:00:00 +0000
+Subject: [PATCH] hsm: support signing through an OpenSSL key provider
+
+Allow the MediaTek HSM callback to sign with an OpenSSL provider-backed key
+wrapper when MTK_HSM_SIGNING_BACKEND=openssl-provider. The active key-provider
+backend configures the OpenSSL provider environment.
+
+Upstream-Status: Inappropriate [OE-specific]
+
+Signed-off-by: Chris Trowbridge <chris.trowbridge@ezurio.com>
+---
+ secure_chip_tools/hsm.py | 38 ++++++++++++++++++++++++++++++++++++++
+ sign-image_v2/hsm.py     | 38 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 76 insertions(+)
+
+diff --git a/secure_chip_tools/hsm.py b/secure_chip_tools/hsm.py
+index 6a1530b..3836953 100755
+--- a/secure_chip_tools/hsm.py
++++ b/secure_chip_tools/hsm.py
+@@ -6,7 +6,9 @@ here to find HSM parameters. Here public key is used only as id for HSM
+ parameters and won't act as a public key.
+ """
+ import filecmp
++import hashlib
+ import os
++import subprocess
+ from lib import cert
+ 
+ class HsmParam(object):
+@@ -66,6 +68,42 @@ def hsm_rsa_sign(data, key, padding, sig):
+     """
+     sign data with HSM
+     """
++    if os.environ.get("MTK_HSM_SIGNING_BACKEND") == "openssl-provider":
++        if padding != "pss":
++            raise ValueError("MediaTek HSM signing supports PSS only")
++
++        digest_name = os.environ.get("MTK_HSM_DIGEST", "sha384").lower().replace("-", "")
++        if digest_name not in ("sha256", "sha384"):
++            raise ValueError("Unsupported MediaTek HSM digest: " + digest_name)
++        salt_length = os.environ.get("MTK_HSM_PSS_SALTLEN", "48")
++        if not salt_length.isdigit():
++            raise ValueError("Invalid MediaTek HSM PSS salt length")
++
++        hasher = hashlib.new(digest_name)
++        with open(data, "rb") as source:
++            for chunk in iter(lambda: source.read(1024 * 1024), b""):
++                hasher.update(chunk)
++
++        digest_path = sig + ".digest"
++        try:
++            with open(digest_path, "wb") as digest_file:
++                digest_file.write(hasher.digest())
++            subprocess.run(
++                [
++                    os.environ.get("MTK_HSM_OPENSSL", "openssl"),
++                    "pkeyutl", "-sign", "-inkey", key, "-in", digest_path,
++                    "-pkeyopt", "digest:" + digest_name,
++                    "-pkeyopt", "rsa_padding_mode:pss",
++                    "-pkeyopt", "rsa_pss_saltlen:" + salt_length,
++                    "-out", sig,
++                ],
++                check=True,
++            )
++        finally:
++            if os.path.exists(digest_path):
++                os.remove(digest_path)
++        return 0
++
+     # note that key is pubk actually, use it as index for
+     # HSM parameters such as key selection
+     hsm_param_obj = HsmParam()
+diff --git a/sign-image_v2/hsm.py b/sign-image_v2/hsm.py
+index 6a1530b..3836953 100755
+--- a/sign-image_v2/hsm.py
++++ b/sign-image_v2/hsm.py
+@@ -6,7 +6,9 @@ here to find HSM parameters. Here public key is used only as id for HSM
+ parameters and won't act as a public key.
+ """
+ import filecmp
++import hashlib
+ import os
++import subprocess
+ from lib import cert
+ 
+ class HsmParam(object):
+@@ -66,6 +68,42 @@ def hsm_rsa_sign(data, key, padding, sig):
+     """
+     sign data with HSM
+     """
++    if os.environ.get("MTK_HSM_SIGNING_BACKEND") == "openssl-provider":
++        if padding != "pss":
++            raise ValueError("MediaTek HSM signing supports PSS only")
++
++        digest_name = os.environ.get("MTK_HSM_DIGEST", "sha384").lower().replace("-", "")
++        if digest_name not in ("sha256", "sha384"):
++            raise ValueError("Unsupported MediaTek HSM digest: " + digest_name)
++        salt_length = os.environ.get("MTK_HSM_PSS_SALTLEN", "48")
++        if not salt_length.isdigit():
++            raise ValueError("Invalid MediaTek HSM PSS salt length")
++
++        hasher = hashlib.new(digest_name)
++        with open(data, "rb") as source:
++            for chunk in iter(lambda: source.read(1024 * 1024), b""):
++                hasher.update(chunk)
++
++        digest_path = sig + ".digest"
++        try:
++            with open(digest_path, "wb") as digest_file:
++                digest_file.write(hasher.digest())
++            subprocess.run(
++                [
++                    os.environ.get("MTK_HSM_OPENSSL", "openssl"),
++                    "pkeyutl", "-sign", "-inkey", key, "-in", digest_path,
++                    "-pkeyopt", "digest:" + digest_name,
++                    "-pkeyopt", "rsa_padding_mode:pss",
++                    "-pkeyopt", "rsa_pss_saltlen:" + salt_length,
++                    "-out", sig,
++                ],
++                check=True,
++            )
++        finally:
++            if os.path.exists(digest_path):
++                os.remove(digest_path)
++        return 0
++
+     # note that key is pubk actually, use it as index for
+     # HSM parameters such as key selection
+     hsm_param_obj = HsmParam()
+-- 
+2.44.0

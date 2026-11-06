@@ -5,6 +5,9 @@ AWS_KMS_CSF_KEY_ARN ??= ""
 AWS_KMS_IMG_KEY_ARN ??= ""
 AWS_KMS_FIT_KEY_ARN ??= ""
 AWS_KMS_AHAB_KEY_ARN ??= ""
+AWS_KMS_EFUSE_KEY_ARN ??= ""
+AWS_KMS_DA_KEY_ARN ??= ""
+AWS_KMS_ROT_KEY_ARN ??= ""
 AWS_KMS_UPDATE_KEY_ARN ??= ""
 
 HSM_KEY_ID = "${AWS_KMS_KEY_ARN}"
@@ -12,6 +15,9 @@ HSM_CSF_KEY_ID = "${AWS_KMS_CSF_KEY_ARN}"
 HSM_IMG_KEY_ID = "${AWS_KMS_IMG_KEY_ARN}"
 HSM_FIT_KEY_ID = "${AWS_KMS_FIT_KEY_ARN}"
 HSM_AHAB_KEY_ID = "${AWS_KMS_AHAB_KEY_ARN}"
+HSM_EFUSE_KEY_ID = "${AWS_KMS_EFUSE_KEY_ARN}"
+HSM_DA_KEY_ID = "${AWS_KMS_DA_KEY_ARN}"
+HSM_ROT_KEY_ID = "${AWS_KMS_ROT_KEY_ARN}"
 HSM_UPDATE_KEY_ID = "${AWS_KMS_UPDATE_KEY_ARN}"
 
 SUMMIT_KEY_PROVIDER_TOOL_DEPENDS = "\
@@ -78,6 +84,9 @@ summit_key_provider_check_roles() {
         CSF) [ -n "${AWS_KMS_CSF_KEY_ARN}" ] || missing="$missing AWS_KMS_CSF_KEY_ARN" ;;
         IMG) [ -n "${AWS_KMS_IMG_KEY_ARN}" ] || missing="$missing AWS_KMS_IMG_KEY_ARN" ;;
         AHAB) [ -n "${AWS_KMS_AHAB_KEY_ARN}" ] || missing="$missing AWS_KMS_AHAB_KEY_ARN" ;;
+        EFUSE) [ -n "${AWS_KMS_EFUSE_KEY_ARN}" ] || missing="$missing AWS_KMS_EFUSE_KEY_ARN" ;;
+        DA) [ -n "${AWS_KMS_DA_KEY_ARN}" ] || missing="$missing AWS_KMS_DA_KEY_ARN" ;;
+        ROT) [ -n "${AWS_KMS_ROT_KEY_ARN}" ] || missing="$missing AWS_KMS_ROT_KEY_ARN" ;;
         FIT) [ -n "${AWS_KMS_FIT_KEY_ARN}" ] || missing="$missing AWS_KMS_FIT_KEY_ARN" ;;
         UPDATE) [ -n "${AWS_KMS_UPDATE_KEY_ARN}" ] || missing="$missing AWS_KMS_UPDATE_KEY_ARN" ;;
         *) bbfatal "Unknown Cloud HSM role in CLOUD_HSM_REQUIRED_ROLES: $role" ;;

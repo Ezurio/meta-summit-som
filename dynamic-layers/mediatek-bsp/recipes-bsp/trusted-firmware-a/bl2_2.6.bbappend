@@ -1,5 +1,7 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
+inherit ${@'mediatek-key-provider-sign' if d.getVar('BL2_SIGN_ENABLE') == '1' and d.getVar('CLOUD_HSM_BACKEND') else ''}
+
 TFA_UBOOT:summitsom-genio = "0"
 
 # Recipe-scoped: makes MTK TF-A build BL2 with TRUSTED_BOARD_BOOT; must match the FIP recipe.
