@@ -38,7 +38,7 @@ RADIO_MFG_COMMON_PACKAGES = " \
     "
 
 RADIO_MFG_MTK_PACKAGES = " \
-    mt320-firmware \
+    mt320-sdio-firmware \
     ${RADIO_MFG_COMMON_PACKAGES} \
     "
 
