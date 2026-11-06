@@ -50,7 +50,6 @@ MACHINE_EXTRA_RRECOMMENDS:append = " \
 	kernel-module-mtk-apusys-driver-np6 \
 	kernel-module-mtk-vcu-driver-mt8395 \
 	kernel-module-mtk-vcodec-driver-mt8395 \
-	${@bb.utils.contains("MACHINE_FEATURES", "optee-efuse", "optee-ewriter", "", d)} \
 "
 
 MACHINEOVERRIDES =. "summitsom-genio:summitsom:"
