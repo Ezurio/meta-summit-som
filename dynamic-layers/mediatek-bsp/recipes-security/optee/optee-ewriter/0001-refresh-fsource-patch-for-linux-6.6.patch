@@ -1,0 +1,25 @@
+Subject: [PATCH] Refresh fsource Makefile context for Linux 6.6
+
+Linux 6.6 removes the SCPSYS entries and adds mtk-mutex.o between
+mtk-mmsys.o and mtk-svs.o. Match the current context without changing
+the driver or its configuration.
+
+Upstream-Status: Inappropriate [BSP-specific kernel compatibility]
+
+diff --git a/efuse/mtk-fsource/0001-fsource-add-fsource-driver-to-enable-vefuse.patch b/efuse/mtk-fsource/0001-fsource-add-fsource-driver-to-enable-vefuse.patch
+--- a/efuse/mtk-fsource/0001-fsource-add-fsource-driver-to-enable-vefuse.patch
++++ b/efuse/mtk-fsource/0001-fsource-add-fsource-driver-to-enable-vefuse.patch
+@@ -41,11 +41,10 @@
+ index 51fb29f172bd..a6f2754a78af 100644
+ --- a/drivers/soc/mediatek/Makefile
+ +++ b/drivers/soc/mediatek/Makefile
+-@@ -7,3 +7,4 @@ obj-$(CONFIG_MTK_SCPSYS) += mtk-scpsys.o
+- obj-$(CONFIG_MTK_SCPSYS_PM_DOMAINS) += mtk-pm-domains.o
+- obj-$(CONFIG_MTK_MMSYS) += mtk-mmsys.o
++@@ -8,2 +8,3 @@
++ obj-$(CONFIG_MTK_MMSYS) += mtk-mutex.o
+  obj-$(CONFIG_MTK_SVS) += mtk-svs.o
+ +obj-$(CONFIG_MTK_FSOURCE) += mtk-fsource.o
+ diff --git a/drivers/soc/mediatek/mtk-fsource.c b/drivers/soc/mediatek/mtk-fsource.c
+ new file mode 100644
+ index 000000000000..c17aff4160c3

@@ -37,3 +37,7 @@ IMAGE_INSTALL += "\
     busybox-syslog \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', 'optee-client', '', d)} \
     "
+
+IMAGE_INSTALL:append:summitsom-genio = " \
+    ${@bb.utils.contains("MACHINE_FEATURES", "optee-efuse", "optee-ewriter", "", d)} \
+    "

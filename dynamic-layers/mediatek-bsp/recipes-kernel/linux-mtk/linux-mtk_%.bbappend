@@ -31,7 +31,27 @@ SRC_URI:append:summitsom = " \
 
 SRC_URI:append:summitsom-initramfs = " \
     file://kernel-initramfs.cfg \
+    ${@bb.utils.contains("MACHINE_FEATURES", "optee-efuse", "file://mtk-fsource.cfg", "", d)} \
     "
+
+DEPENDS:append:summitsom-initramfs = " \
+    ${@bb.utils.contains("MACHINE_FEATURES", "optee-efuse", "optee-ewriter", "", d)} \
+    "
+
+OPTEE_EWRITER_PATCH_DEPENDS = ""
+OPTEE_EWRITER_PATCH_DEPENDS:summitsom-initramfs = "${@bb.utils.contains('MACHINE_FEATURES', 'optee-efuse', 'optee-ewriter:do_populate_sysroot', '', d)}"
+do_kernel_metadata[depends] += "${OPTEE_EWRITER_PATCH_DEPENDS}"
+
+do_kernel_metadata:append:summitsom-initramfs() {
+    if ${@bb.utils.contains('MACHINE_FEATURES', 'optee-efuse', 'true', 'false', d)}; then
+        patchdir="${RECIPE_SYSROOT}${datadir}/optee-ewriter/efuse/mtk-fsource"
+        metadir="$(kgit --meta)"
+
+        install -m 0644 "${patchdir}/0001-fsource-add-fsource-driver-to-enable-vefuse.patch" \
+            "${metadir}/patches/optee-ewriter-fsource.patch"
+        printf '%s\n' 'patches/optee-ewriter-fsource.patch' >> "${metadir}/patch.queue"
+    fi
+}
 
 # DTBs and overlays are built by summit-device-trees (virtual/dtb)
 KERNEL_DEVICETREE:summitsom = ""

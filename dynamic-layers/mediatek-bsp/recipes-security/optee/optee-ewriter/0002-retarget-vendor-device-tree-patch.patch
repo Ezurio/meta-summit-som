@@ -1,0 +1,32 @@
+Subject: [PATCH] Retarget the vendor device-tree patch for Tungsten
+
+Both Tungsten variants use the same root-node context. Keep the vendor
+additions unchanged and let the consumer select the actual DTS include.
+
+Upstream-Status: Inappropriate [BSP-specific device trees]
+
+diff --git a/efuse/mtk-fsource/0001-GENIO-arm64-dts-mediatek-genio-700-evk-add-fsource-d.patch b/efuse/mtk-fsource/0001-GENIO-arm64-dts-mediatek-genio-700-evk-add-fsource-d.patch
+--- a/efuse/mtk-fsource/0001-GENIO-arm64-dts-mediatek-genio-700-evk-add-fsource-d.patch
++++ b/efuse/mtk-fsource/0001-GENIO-arm64-dts-mediatek-genio-700-evk-add-fsource-d.patch
+@@ -15,8 +15,8 @@
+-diff --git a/arch/arm64/boot/dts/mediatek/genio-700-evk.dts b/arch/arm64/boot/dts/mediatek/genio-700-evk.dts
++diff --git a/tungsten-smarc.dtsi b/tungsten-smarc.dtsi
+ index ee983171c94b..102aa62e4924 100644
+---- a/arch/arm64/boot/dts/mediatek/genio-700-evk.dts
+-+++ b/arch/arm64/boot/dts/mediatek/genio-700-evk.dts
+-@@ -209,6 +209,11 @@
+- 		enable-active-high;
+- 		regulator-always-on;
++--- a/tungsten-smarc.dtsi
++++ b/tungsten-smarc.dtsi
++@@ -238,6 +238,11 @@
++ 		nvmem-cells = <&thermal_efuse_data1>;
++ 		nvmem-cell-names = "e_data1";
+  	};
+@@ -30,3 +30,3 @@
+- &afe {
++ &adsp {
+ -- 
+ 2.18.0
+-- 
+2.39.2
