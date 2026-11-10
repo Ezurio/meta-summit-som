@@ -10,8 +10,12 @@ inherit uboot-key-provider-common
 
 DEPENDS:append = " python3-spsdk-pkcs11-native"
 
-do_compile[network] = "1"
-do_deploy[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_compile', 'network', '1')
+        d.setVarFlag('do_deploy', 'network', '1')
+}
+
 do_compile:prepend() {
     summit_key_provider_setup_env
 }

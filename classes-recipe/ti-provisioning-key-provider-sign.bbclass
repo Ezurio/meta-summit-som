@@ -5,7 +5,11 @@ inherit summit-key-provider
 
 DEPENDS:append = " ${SUMMIT_KEY_PROVIDER_DEPENDS}"
 
-do_install[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_install', 'network', '1')
+}
+
 do_install:prepend() {
     summit_key_provider_setup_env
 }

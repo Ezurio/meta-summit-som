@@ -3,7 +3,11 @@
 
 inherit uboot-key-provider-common
 
-do_compile[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_compile', 'network', '1')
+}
+
 do_compile:prepend() {
     summit_key_provider_setup_env
 }

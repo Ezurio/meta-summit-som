@@ -15,7 +15,11 @@ SUMMIT_PROV_IMX_SIGNER = "${@';'.join(( \
     'key_label=' + summit_key_provider_key_label(d.getVar('HSM_AHAB_KEY_ID')), \
     'user_pin=unused'))}"
 
-do_install[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_install', 'network', '1')
+}
+
 do_install:prepend() {
     if [ "${SECURE_BOOT}" = "1" ]; then
         summit_key_provider_setup_env

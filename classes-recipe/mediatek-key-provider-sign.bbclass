@@ -12,6 +12,12 @@ MTK_HSM_SIGNING_BACKEND ?= "openssl-provider"
 
 DEPENDS:append = " ${SUMMIT_KEY_PROVIDER_DEPENDS} openssl-native"
 
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_compile', 'network', '1')
+        d.setVarFlag('do_gen_bl2_img', 'network', '1')
+}
+
 mediatek_hsm_setup_env() {
     summit_key_provider_setup_env
     export MTK_HSM_SIGNING_BACKEND="${MTK_HSM_SIGNING_BACKEND}"
@@ -20,13 +26,11 @@ mediatek_hsm_setup_env() {
     export MTK_HSM_OPENSSL="${MTK_HSM_OPENSSL}"
 }
 
-do_compile[network] = "${@'1' if d.getVar('CLOUD_HSM_BACKEND') else ''}"
 do_compile[depends] += "${SUMMIT_KEY_PROVIDER_TASK_DEPS}"
 do_compile:prepend() {
     mediatek_hsm_setup_env
 }
 
-do_gen_bl2_img[network] = "${@'1' if d.getVar('CLOUD_HSM_BACKEND') else ''}"
 do_gen_bl2_img[depends] += "${SUMMIT_KEY_PROVIDER_TASK_DEPS}"
 do_gen_bl2_img:prepend() {
     mediatek_hsm_setup_env
