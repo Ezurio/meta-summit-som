@@ -1,5 +1,6 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
+SRC_URI:summit-internal = "git://github.com/rfpros//optee-ewriter.git;protocol=https;branch=main"
 SRC_URI:append = " \
     file://0001-refresh-fsource-patch-for-linux-6.6.patch \
     file://0002-retarget-vendor-device-tree-patch.patch \
