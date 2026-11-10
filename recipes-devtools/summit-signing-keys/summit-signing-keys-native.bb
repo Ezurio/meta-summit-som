@@ -11,6 +11,7 @@ inherit ${@oe.utils.ifelse('${CLOUD_HSM_BACKEND}', 'summit-key-provider', '')}
 python () {
     if not d.getVar('CLOUD_HSM_BACKEND'):
         raise bb.parse.SkipRecipe('no Cloud HSM backend is selected')
+    d.setVarFlag('do_install', 'network', '1')
 }
 
 DEPENDS = "${SUMMIT_KEY_PROVIDER_TOOL_DEPENDS} openssl-native"
@@ -20,7 +21,6 @@ UBOOT_SIGN_IMG_KEYNAME ??= ""
 
 do_configure[noexec] = "1"
 do_compile[noexec] = "1"
-do_install[network] = "1"
 
 summit_signing_keys_wrap() {
     summit_key_provider_materialize_key "$1" "$2" || \

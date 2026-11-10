@@ -22,11 +22,17 @@ do_compile:prepend() {
     summit_key_provider_setup_env
 }
 
-do_kernel_generate_rsa_keys[network] = "1"
-do_assemble_fitimage[network] = "1"
-do_assemble_fitimage_initramfs[network] = "1"
-do_compile[network] = "1"
-do_compile_fit[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        for task in (
+            'do_kernel_generate_rsa_keys',
+            'do_assemble_fitimage',
+            'do_assemble_fitimage_initramfs',
+            'do_compile',
+            'do_compile_fit',
+        ):
+            d.setVarFlag(task, 'network', '1')
+}
 
 do_compile_fit[prefuncs] += "summit_key_provider_export_env"
 do_compile_fit[depends] += "${SUMMIT_KEY_PROVIDER_TASK_DEPS}"

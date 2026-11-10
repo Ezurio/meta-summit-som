@@ -6,7 +6,11 @@ inherit summit-key-provider
 
 DEPENDS:append = " ${SUMMIT_KEY_PROVIDER_DEPENDS}"
 
-do_uboot_assemble_fitimage[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_uboot_assemble_fitimage', 'network', '1')
+}
+
 do_uboot_assemble_fitimage:prepend() {
     summit_key_provider_setup_env
 }

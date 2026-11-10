@@ -10,7 +10,11 @@ DEPENDS:append = " python3-spsdk-pkcs11-native"
 SPSDK_HAB_CSF_SIGNER = "${@summit_key_provider_spsdk_signer(d, d.getVar('HSM_CSF_KEY_ID'))}"
 SPSDK_HAB_IMG_SIGNER = "${@summit_key_provider_spsdk_signer(d, d.getVar('HSM_IMG_KEY_ID'))}"
 
-do_compile[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_compile', 'network', '1')
+}
+
 do_compile:prepend() {
     summit_key_provider_setup_env
 }

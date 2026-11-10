@@ -8,4 +8,7 @@ DEPENDS:append = " ${SUMMIT_KEY_PROVIDER_DEPENDS}"
 
 do_swuimage[prefuncs] += "summit_key_provider_export_env"
 do_swuimage[depends] += "${SUMMIT_KEY_PROVIDER_TASK_DEPS}"
-do_swuimage[network] = "1"
+python () {
+    if d.getVar('CLOUD_HSM_BACKEND'):
+        d.setVarFlag('do_swuimage', 'network', '1')
+}
