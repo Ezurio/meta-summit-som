@@ -14,6 +14,7 @@ RDEPENDS:${PN} = " \
     tcpdump \
     can-utils \
     stress-ng \
+    memtester \
     mc-mint \
     i2c-tools \
     spitools \
