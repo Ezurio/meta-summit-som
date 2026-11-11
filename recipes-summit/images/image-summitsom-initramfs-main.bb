@@ -27,7 +27,8 @@ ARCHIVE_PATH = "${DEPLOY_DIR_IMAGE}/${ARCHIVE_DIR_NAME}"
 
 RESCUE_FILES:imx-generic-bsp = "flash.bin kernel.itb imx-ram.uuu"
 RESCUE_FILES:k3 = "tiboot3.bin ${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} kernel.itb ti-ram.sh 70-ezurio-usb.rules"
-RESCUE_FILES:mtk = "da-spl.bin da-fit.bin kernel.itb mtk-ram.sh 70-ezurio-usb.rules"
+RESCUE_FILES:mtk = "da-spl.bin da-fit.bin kernel.itb mtk-ram.sh 70-ezurio-usb.rules \
+    ${@oe.utils.conditional('DA_SIGN_ENABLE', '1', 'da-spl.sign auth_sv5.auth', '', d)}"
 
 addtask create_archive after do_image_complete before do_build
 
