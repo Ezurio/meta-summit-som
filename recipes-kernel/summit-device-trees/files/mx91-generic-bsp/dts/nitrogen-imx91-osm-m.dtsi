@@ -68,9 +68,9 @@
 			linux,cma-default;
 		};
 
-		ele_reserved: ele-reserved@a4120000 {
+		ele_reserved: ele-reserved@87de0000 {
 			compatible = "shared-dma-pool";
-			reg = <0 0xa4120000 0 0x100000>;
+			reg = <0 0x87de0000 0 0x100000>;
 			no-map;
 		};
 	};
@@ -579,6 +579,10 @@
 
 &wdog3 {
 	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_wdog>;
+	fsl,ext-reset-output;
 };
 
 &iomuxc {
@@ -988,7 +992,7 @@
 	/* ----- WDOG ----- */
 	pinctrl_wdog: wdoggrp {
 		fsl,pins = <
-			MX91_PAD_WDOG_ANY__WDOG1_WDOG_ANY		0xc6
+			MX91_PAD_WDOG_ANY__WDOG1_WDOG_ANY		0x31e
 		>;
 	};
 
