@@ -1,4 +1,4 @@
-From 66052e3a634e80ec4ec55b82a55859e272438633 Mon Sep 17 00:00:00 2001
+From 7779cfacb4171d8b24a01680e04f6787aed07fd5 Mon Sep 17 00:00:00 2001
 From: Ezurio <support@ezurio.com>
 Date: Wed, 11 Nov 2026 20:08:18 -0500
 Subject: [PATCH] ddr: hooks for the run time detection of the memory variant
@@ -22,17 +22,17 @@ Upstream-Status: Inappropriate [board specific memory autodetection]
  4 files changed, 23 insertions(+), 2 deletions(-)
 
 diff --git a/boards/mx95lp5/ddr/Makefile b/boards/mx95lp5/ddr/Makefile
-index 8b3a0e3..37303d1 100644
+index 8b3a0e3..3fcc9e3 100644
 --- a/boards/mx95lp5/ddr/Makefile
 +++ b/boards/mx95lp5/ddr/Makefile
 @@ -1,4 +1,12 @@
  DDR_CONFIG ?= MIMX95_LPDDR5_EVK_19X19_6400MTS_FW2024.09_timing
  OBJS  += $(OUT)/$(DDR_CONFIG).o
  
-+# DDR_VARIANTS=1: the DDR is one of the variants of $(DDR_CONFIG)_variants.c,
-+# the first one is the DDR_CONFIG, the others are patches to its tables. The
-+# code (summit_ddr.c, summit_ddr.h) and the variants are added by the recipe.
-+ifeq ($(DDR_VARIANTS),1)
++# The DDR is one of the variants when $(DDR_CONFIG)_variants.c exists, the first
++# one is the DDR_CONFIG, the others are patches to its tables. The code
++# (summit_ddr.c, summit_ddr.h) and the variants are added by the patches.
++ifneq ($(wildcard boards/mx95lp5/ddr/$(DDR_CONFIG)_variants.c),)
 +    FLAGS += -DDDR_VARIANTS
 +    OBJS  += $(OUT)/summit_ddr.o $(OUT)/$(DDR_CONFIG)_variants.o
 +endif

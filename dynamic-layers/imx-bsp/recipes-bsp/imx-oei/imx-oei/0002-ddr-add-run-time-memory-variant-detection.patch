@@ -1,4 +1,4 @@
-From 35c9c44ee0a39c4a1aec88a205ffb8d273a7bdf9 Mon Sep 17 00:00:00 2001
+From 4a8514fae02721b2b28c02051780cc2e7ef02d1a Mon Sep 17 00:00:00 2001
 From: Ezurio <support@ezurio.com>
 Date: Thu, 12 Nov 2026 10:02:52 -0500
 Subject: [PATCH] ddr: add the run time detection of the memory variant
