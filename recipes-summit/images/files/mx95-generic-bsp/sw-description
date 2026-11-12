@@ -55,12 +55,12 @@ software =
 
 			files: (
 				{
-					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
+					filename = "kernel.itb";
 					path = "kernel.itb";
 					device = "/dev/mmcblk@@EMMC_DEVICE@@p1";
 					filesystem = "vfat";
 					installed-directly = true;
-					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
+					sha256 = "$swupdate_get_sha256(kernel.itb)";
 				}
 			);
 
@@ -134,12 +134,12 @@ software =
 
 			files: (
 				{
-					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
+					filename = "kernel.itb";
 					path = "kernel.itb";
 					device = "/dev/mmcblk@@EMMC_DEVICE@@p4";
 					filesystem = "vfat";
 					installed-directly = true;
-					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
+					sha256 = "$swupdate_get_sha256(kernel.itb)";
 				}
 			);
 
@@ -255,18 +255,18 @@ software =
 
 			files: (
 				{
-					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
+					filename = "kernel.itb";
 					path = "kernel.itb";
 					device = "/dev/mmcblk@@EMMC_DEVICE@@p1";
 					filesystem = "vfat";
-					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
+					sha256 = "$swupdate_get_sha256(kernel.itb)";
 				},
 				{
-					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
+					filename = "kernel.itb";
 					path = "kernel.itb";
 					device = "/dev/mmcblk@@EMMC_DEVICE@@p4";
 					filesystem = "vfat";
-					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
+					sha256 = "$swupdate_get_sha256(kernel.itb)";
 				}
 			);
 

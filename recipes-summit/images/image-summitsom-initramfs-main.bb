@@ -35,7 +35,7 @@ addtask create_archive after do_image_complete before do_build
 do_create_archive[depends] += "\
     virtual/kernel:do_deploy \
     virtual/bootloader:do_deploy \
-    ${PN}:do_link_fit \
+    ${PN}:do_deploy_fit \
     summit-image-tools:do_deploy \
 "
 
