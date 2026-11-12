@@ -22,10 +22,12 @@ IMAGE_FSTYPES:append:summitsom = " ${IMAGE_ROOTFS_VERITY_TYPE}"
 # been resolved, so this still takes effect even for machines that fully
 # override those variables.
 #
-# do_deploy_fit always maintains "kernel.itb" as a symlink to this build's
-# own real (PN-namespaced) fitImage, so it can be referenced directly here.
-IMAGE_BOOT_FILES:append = " kernel.itb"
-SWUPDATE_IMAGES:append = " kernel.itb"
+# Reference this image's own PN-namespaced fitImage rather than the shared
+# "kernel.itb" symlink (last deploy wins across images). wic renames it to
+# kernel.itb in the boot partition; the sw-descriptions reference it by this
+# name and set "path = kernel.itb" for the on-device name.
+IMAGE_BOOT_FILES:append = " ${FIT_DEPLOY_FITIMAGE_NAME};kernel.itb"
+SWUPDATE_IMAGES:append = " ${FIT_DEPLOY_FITIMAGE_NAME}"
 
 #IMAGE_MACHINE_SUFFIX ?= ""
 IMAGE_NAME_SUFFIX ?= ""

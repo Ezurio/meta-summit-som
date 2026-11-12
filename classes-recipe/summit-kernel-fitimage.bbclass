@@ -402,14 +402,6 @@ do_deploy_fit() {
     ln -snf "${FIT_DEPLOY_FITIMAGE_NAME}" "${DEPLOY_DIR_IMAGE}/${FIT_DEPLOY_KERNEL_ITB_NAME}"
     install -m 0644 "${B}/fit-image.its" "${DEPLOY_DIR_IMAGE}/${FIT_DEPLOY_ITS_NAME}"
 
-    # Generic "current" names, same convention kernel.bbclass uses for
-    # KERNEL_IMAGE_LINK_NAME: whichever recipe deploys last wins the
-    # symlink. u-boot/swupdate/rootfs consume these plain names and don't
-    # care which image produced them.
-    ln -snf "${FIT_DEPLOY_FITIMAGE_NAME}" "${DEPLOY_DIR_IMAGE}/fitImage"
-    ln -snf "${FIT_DEPLOY_FITIMAGE_NAME}" "${DEPLOY_DIR_IMAGE}/kernel.itb"
-    ln -snf "${FIT_DEPLOY_ITS_NAME}" "${DEPLOY_DIR_IMAGE}/fit-image.its"
-
     if [ "${INITRAMFS_IMAGE_BUNDLE}" != "1" ]; then
         ln -snf "${FIT_DEPLOY_ITS_NAME}" "${DEPLOY_DIR_IMAGE}/${FIT_DEPLOY_FITIMAGE_NAME}-its-${KERNEL_FIT_NAME}.its"
         if [ -n "${KERNEL_FIT_LINK_NAME}" ] ; then
@@ -433,14 +425,18 @@ do_deploy_fit() {
 }
 addtask deploy_fit after do_compile_fit before do_image_complete
 
-# kernel.itb is a shared "last deploy wins" symlink (see above), and
-# do_deploy_fit is stamp-cached, so after another image (e.g. the rescue
-# initramfs) repoints it, rebuilding this image would skip do_deploy_fit and
-# everything downstream (wic, swu) would consume the other image's FIT.
-# Hashing what the link currently resolves to invalidates do_deploy_fit (and its
-# dependents) whenever it is not this image's own FIT. A missing link (first
-# build) is skipped by bitbake with a warning.
-do_deploy_fit[file-checksums] += "${DEPLOY_DIR_IMAGE}/kernel.itb:True"
+# Generic "current" names, same convention kernel.bbclass uses for
+# KERNEL_IMAGE_LINK_NAME: whichever image builds last wins the symlink.
+# They are shared by every image recipe, so they are repointed on every build
+# (nostamp), even when do_deploy_fit itself is skipped because its stamp is
+# still valid.
+do_link_fit() {
+    ln -snf "${FIT_DEPLOY_FITIMAGE_NAME}" "${DEPLOY_DIR_IMAGE}/fitImage"
+    ln -snf "${FIT_DEPLOY_FITIMAGE_NAME}" "${DEPLOY_DIR_IMAGE}/kernel.itb"
+    ln -snf "${FIT_DEPLOY_ITS_NAME}" "${DEPLOY_DIR_IMAGE}/fit-image.its"
+}
+do_link_fit[nostamp] = "1"
+addtask link_fit after do_deploy_fit before do_image_complete
 
 python __anonymous() {
     fstype = d.getVar("IMAGE_ROOTFS_VERITY_TYPE")
@@ -468,7 +464,7 @@ python __anonymous() {
 
     # ...and make sure swu (do_swuimage runs after do_image_complete, see
     # swupdate-image.bbclass) waits for the freshly deployed fitImage.
-    d.appendVarFlag("do_image_complete", "depends", " %s:do_deploy_fit" % pn)
+    d.appendVarFlag("do_image_complete", "depends", " %s:do_link_fit" % pn)
 
     # do_image_wic is a sibling of do_image_<verity-type> - it runs before
     # do_image_complete, not after - so it needs its own explicit dependency

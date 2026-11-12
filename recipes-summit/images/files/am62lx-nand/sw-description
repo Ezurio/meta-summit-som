@@ -8,12 +8,12 @@ software =
 		main-a: {
 			images: (
 				{
-					filename = "kernel.itb";
+					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
 					volume = "kernel_a";
 					type = "ubivol";
 					installed-directly = true;
 					name = "kernel";
-					sha256 = "$swupdate_get_sha256(kernel.itb)";
+					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
 				},
 				{
 					filename = "@@IMAGE_ROOTFS_VERITY_NAME@@";
@@ -45,12 +45,12 @@ software =
 		main-b: {
 			images: (
 				{
-					filename = "kernel.itb";
+					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
 					volume = "kernel_b";
 					type = "ubivol";
 					installed-directly = true;
 					name = "kernel";
-					sha256 = "$swupdate_get_sha256(kernel.itb)";
+					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
 				},
 				{
 					filename = "@@IMAGE_ROOTFS_VERITY_NAME@@";
@@ -103,12 +103,12 @@ software =
 					sha256 = "$swupdate_get_sha256(u-boot.img)";
 				},
 				{
-					filename = "kernel.itb";
+					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
 					volume = "kernel_a";
 					type = "ubivol";
 					installed-directly = true;
 					name = "kernel";
-					sha256 = "$swupdate_get_sha256(kernel.itb)";
+					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
 				},
 				{
 					filename = "@@IMAGE_ROOTFS_VERITY_NAME@@";
@@ -182,12 +182,12 @@ software =
 					sha256 = "$swupdate_get_sha256(u-boot.img)";
 				},
 				{
-					filename = "kernel.itb";
+					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
 					volume = "kernel_b";
 					type = "ubivol";
 					installed-directly = true;
 					name = "kernel";
-					sha256 = "$swupdate_get_sha256(kernel.itb)";
+					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
 				},
 				{
 					filename = "@@IMAGE_ROOTFS_VERITY_NAME@@";
@@ -342,12 +342,12 @@ software =
 					sha256 = "$swupdate_get_sha256(uboot.env)";
 				},
 				{
-					filename = "kernel.itb";
+					filename = "@@FIT_DEPLOY_FITIMAGE_NAME@@";
 					volume = "kernel_a";
 					type = "ubivol";
 					name = "kernel";
 					installed-directly = true;
-					sha256 = "$swupdate_get_sha256(kernel.itb)";
+					sha256 = "$swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
 				},
 				{
 					filename = "@@IMAGE_ROOTFS_VERITY_NAME@@";
@@ -384,8 +384,8 @@ software =
 				{
 					filename = "copy_partitions.sh";
 					type = "postinstall";
-					data = "kernel_a kernel_b $swupdate_get_size(kernel.itb)"
-						" $swupdate_get_sha256(kernel.itb)";
+					data = "kernel_a kernel_b $swupdate_get_size(@@FIT_DEPLOY_FITIMAGE_NAME@@)"
+						" $swupdate_get_sha256(@@FIT_DEPLOY_FITIMAGE_NAME@@)";
 					sha256 = "$swupdate_get_sha256(copy_partitions.sh)";
 				},
 				{
