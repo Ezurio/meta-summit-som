@@ -1,7 +1,8 @@
-From f9d9cff855f4c9c78c6acfb755efa8e982796290 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Boris Krasnovskiy <bors.krasnovskiy@ezurio.com>
 Date: Wed, 11 Nov 2026 22:30:01 -0500
-Subject: [PATCH] ddr: hooks for the run time detection of the memory variant
+Subject: [PATCH] ddr: hooks for the run time detection of the memory
+ variant
 
 The memory variant (8GB, 4GB) is detected at run time by the code in
 summit_ddr.c, added by the recipe. This adds the hooks:
@@ -15,31 +16,28 @@ summit_ddr.c, added by the recipe. This adds the hooks:
 
 Upstream-Status: Inappropriate [board specific memory autodetection]
 ---
- boards/mx95lp5/ddr/Makefile |  8 ++++++++
+ boards/mx95lp5/ddr/Makefile |  5 +++++
  oei/ddr/ddr.h               | 10 ++++++++++
  oei/ddr/ddr_init.c          |  5 ++++-
  oei/ddr/main.c              |  2 +-
- 4 files changed, 23 insertions(+), 2 deletions(-)
+ 4 files changed, 20 insertions(+), 2 deletions(-)
 
 diff --git a/boards/mx95lp5/ddr/Makefile b/boards/mx95lp5/ddr/Makefile
-index 8b3a0e3..3fcc9e3 100644
+index 8b3a0e3..980b7f5 100644
 --- a/boards/mx95lp5/ddr/Makefile
 +++ b/boards/mx95lp5/ddr/Makefile
-@@ -1,4 +1,12 @@
+@@ -1,4 +1,9 @@
  DDR_CONFIG ?= MIMX95_LPDDR5_EVK_19X19_6400MTS_FW2024.09_timing
  OBJS  += $(OUT)/$(DDR_CONFIG).o
  
-+# The DDR is one of the variants when $(DDR_CONFIG)_variants.c exists, the first
-+# one is the DDR_CONFIG, the others are patches to its tables. The code
-+# (summit_ddr.c, summit_ddr.h) and the variants are added by the patches.
-+ifneq ($(wildcard boards/mx95lp5/ddr/$(DDR_CONFIG)_variants.c),)
-+    FLAGS += -DDDR_VARIANTS
-+    OBJS  += $(OUT)/summit_ddr.o $(OUT)/$(DDR_CONFIG)_variants.o
-+endif
++# The DDR is one of the variants of $(DDR_CONFIG)_variants.c, the first one
++# is the DDR_CONFIG, the others are patches to its tables.
++FLAGS += -DDDR_VARIANTS
++OBJS  += $(OUT)/summit_ddr.o $(OUT)/$(DDR_CONFIG)_variants.o
 +
  VPATH += boards/mx95lp5/ddr
 diff --git a/oei/ddr/ddr.h b/oei/ddr/ddr.h
-index a77783f..df25294 100644
+index a77783f..02a1ba1 100644
 --- a/oei/ddr/ddr.h
 +++ b/oei/ddr/ddr.h
 @@ -138,6 +138,15 @@ struct dram_timing_info
@@ -62,7 +60,7 @@ index a77783f..df25294 100644
      uint16_t csr[DDRPHY_QB_CSR_ARRAY_SIZE];
      uint16_t acsm[DDRPHY_QB_ACSM_ARRAY_SIZE];
      uint16_t pst[DDRPHY_QB_PST_ARRAY_SIZE];
-+    uint32_t variant;            /** ID of the DDR variant (ddr_variants[]) the data was trained for, 0 if none */
++    uint32_t variant;            /** DDR variant (index in ddr_variants[]) the data was trained for */
  } ddrphy_qb_state;
  
  /**

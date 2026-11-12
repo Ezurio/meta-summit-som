@@ -1,6 +1,4 @@
-From 323f573b2c43f53e6bd91286087c3ff8c3631fb9 Mon Sep 17 00:00:00 2001
-From: "boris.krasnovskiy" <boris.krasnovskiy@ezurio.com>
-Date: Thu, 12 Nov 2026 12:37:39 -0500
+From: boris.krasnovskiy <boris.krasnovskiy@ezurio.com>
 Subject: [PATCH] ddr: add the run time detection of the memory variant
 
 Add the code that detects the memory variant (8GB, 4GB) at run time
@@ -9,22 +7,12 @@ LPDDR5 6400MTS timing tables. See the previous patch for the hooks.
 
 Upstream-Status: Inappropriate [board specific memory autodetection]
 ---
- ...IMX95_LPDDR5_6400MTS_ecc_timing_variants.c | 108 ++++
- ...GEN_IMX95_LPDDR5_6400MTS_timing_variants.c | 105 ++++
- boards/mx95lp5/ddr/summit_ddr.c               | 471 ++++++++++++++++++
- oei/ddr/summit_ddr.h                          |  60 +++
- 4 files changed, 744 insertions(+)
- create mode 100644 boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_ecc_timing_variants.c
- create mode 100644 boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_timing_variants.c
- create mode 100644 boards/mx95lp5/ddr/summit_ddr.c
- create mode 100644 oei/ddr/summit_ddr.h
-
 diff --git a/boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_ecc_timing_variants.c b/boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_ecc_timing_variants.c
 new file mode 100644
-index 0000000..b57e8ed
+index 0000000..4153ebf
 --- /dev/null
 +++ b/boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_ecc_timing_variants.c
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,100 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Memory variants of the Nitrogen i.MX95 SMARC, for the DDR_CONFIG
@@ -119,26 +107,18 @@ index 0000000..b57e8ed
 +};
 +
 +/* Tried in this order, the first is the DDR_CONFIG */
-+/*
-+ * Fixed IDs of the variants, saved with the QuickBoot training data. Never
-+ * change or reuse one, a new variant gets a new ID.
-+ */
-+#define DDR_VARIANT_4GB     3
-+#define DDR_VARIANT_8GB     4
-+#define DDR_VARIANT_16GB    5
-+
 +const struct ddr_variant ddr_variants[] = {
-+    { DDR_VARIANT_8GB, 0x19, 2, NULL, 0 },                  /* two ranks */
-+    { DDR_VARIANT_4GB, 0x19, 1, ddr_set_4gb, sizeof(ddr_set_4gb) / sizeof(ddr_set_4gb[0]) },
++    { 0x19, 2, NULL, 0 },                                   /* 8GB, two ranks */
++    { 0x19, 1, ddr_set_4gb, sizeof(ddr_set_4gb) / sizeof(ddr_set_4gb[0]) },
 +};
 +
 +const uint32_t ddr_variant_num = sizeof(ddr_variants) / sizeof(ddr_variants[0]);
 diff --git a/boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_timing_variants.c b/boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_timing_variants.c
 new file mode 100644
-index 0000000..818cd58
+index 0000000..6167c54
 --- /dev/null
 +++ b/boards/mx95lp5/ddr/NITROGEN_IMX95_LPDDR5_6400MTS_timing_variants.c
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,97 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Memory variants of the Nitrogen i.MX95 SMARC, for the DDR_CONFIG
@@ -230,26 +210,18 @@ index 0000000..818cd58
 +};
 +
 +/* Tried in this order, the first is the DDR_CONFIG */
-+/*
-+ * Fixed IDs of the variants, saved with the QuickBoot training data. Never
-+ * change or reuse one, a new variant gets a new ID.
-+ */
-+#define DDR_VARIANT_4GB     3
-+#define DDR_VARIANT_8GB     4
-+#define DDR_VARIANT_16GB    5
-+
 +const struct ddr_variant ddr_variants[] = {
-+    { DDR_VARIANT_8GB, 0x19, 2, NULL, 0 },                  /* two ranks */
-+    { DDR_VARIANT_4GB, 0x19, 1, ddr_set_4gb, sizeof(ddr_set_4gb) / sizeof(ddr_set_4gb[0]) },
++    { 0x19, 2, NULL, 0 },                                   /* 8GB, two ranks */
++    { 0x19, 1, ddr_set_4gb, sizeof(ddr_set_4gb) / sizeof(ddr_set_4gb[0]) },
 +};
 +
 +const uint32_t ddr_variant_num = sizeof(ddr_variants) / sizeof(ddr_variants[0]);
 diff --git a/boards/mx95lp5/ddr/summit_ddr.c b/boards/mx95lp5/ddr/summit_ddr.c
 new file mode 100644
-index 0000000..326795a
+index 0000000..4d1d58d
 --- /dev/null
 +++ b/boards/mx95lp5/ddr/summit_ddr.c
-@@ -0,0 +1,471 @@
+@@ -0,0 +1,468 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Run time detection of the memory variant, see the *_variants.c of the DDR_CONFIG.
@@ -650,13 +622,10 @@ index 0000000..326795a
 +    int ret = -1;
 +
 +#if (!defined(DDR_NO_PHY))
-+    /* Start with the variant the training data was saved for, if it is known */
-+    for (n = 0U; n < ddr_variant_num; n++)
++    i = ((ddrphy_qb_state *)QB_STATE_LOAD_ADDR)->variant;
++    if (i >= ddr_variant_num)
 +    {
-+        if (ddr_variants[n].id == ((ddrphy_qb_state *)QB_STATE_LOAD_ADDR)->variant)
-+        {
-+            i = n;
-+        }
++        i = 0U;
 +    }
 +#endif
 +
@@ -669,7 +638,7 @@ index 0000000..326795a
 +            }
 +
 +            /* Start over, the quick boot data is gone or is for another variant */
-+            printf("DDR OEI: retry with variant %u\n", (unsigned int)ddr_variants[i].id);
++            printf("DDR OEI: retry with variant %u\n", i);
 +            ret = Ddr_MixPowerDown();
 +            if (ret != 0)
 +            {
@@ -679,7 +648,7 @@ index 0000000..326795a
 +        }
 +        tried |= 1U << i;
 +
-+        Ddr_Variant_Cur = ddr_variants[i].id;
++        Ddr_Variant_Cur = i;
 +
 +        timing = Ddr_Variant_Build(i);
 +        if (timing == NULL)
@@ -690,7 +659,7 @@ index 0000000..326795a
 +        ret = Ddrc_Init(timing, img_id);
 +        if (ret != 0)
 +        {
-+            printf("DDR OEI: variant %u init failed, err = %d\n", (unsigned int)ddr_variants[i].id, ret);
++            printf("DDR OEI: variant %u init failed, err = %d\n", i, ret);
 +            continue;
 +        }
 +
@@ -700,15 +669,15 @@ index 0000000..326795a
 +        {
 +            if (Ddr_Mr_Read(r, 8U, &mr8) != 0)
 +            {
-+                printf("DDR OEI: variant %u, rank %u MR8 read failed\n", (unsigned int)ddr_variants[i].id, r);
++                printf("DDR OEI: variant %u, rank %u MR8 read failed\n", i, r);
 +                /* No answer from rank 0 is not a mismatch, only a missing rank is */
 +                match = (r == 0U);
 +                break;
 +            }
 +
 +            match = (((mr8 ^ ddr_variants[i].mr8) & DDR_MR8_DENSITY_MASK) == 0U);
-+            printf("DDR OEI: variant %u, rank %u MR8 = 0x%02x%s\n",
-+                   (unsigned int)ddr_variants[i].id, r, (unsigned int)mr8, match ? "" : " mismatch");
++            printf("DDR OEI: variant %u, rank %u MR8 = 0x%02x%s\n", i, r,
++                   (unsigned int)mr8, match ? "" : " mismatch");
 +        }
 +
 +        if (match)
@@ -723,10 +692,10 @@ index 0000000..326795a
 +}
 diff --git a/oei/ddr/summit_ddr.h b/oei/ddr/summit_ddr.h
 new file mode 100644
-index 0000000..d333024
+index 0000000..48dcd25
 --- /dev/null
 +++ b/oei/ddr/summit_ddr.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,58 @@
 +/* SPDX-License-Identifier: BSD-3-Clause */
 +/*
 + * Memory variants of the DDR, see summit_ddr.c and the *_variants.c of the DDR_CONFIG.
@@ -765,11 +734,9 @@ index 0000000..d333024
 +
 +/*
 + * dram_timing is built for the first variant, the others change it by
-+ * the patches of their set. The order of ddr_variants[] is the order they
-+ * are tried (largest first), the ID is what identifies a variant.
++ * the patches of their set.
 + */
 +struct ddr_variant {
-+    uint8_t id;     /* fixed ID, saved with the training data, never reused */
 +    uint8_t mr8;    /* expected MR8 (density) */
 +    uint8_t ranks;  /* number of ranks that must answer */
 +    const struct ddr_patch *set;
@@ -779,7 +746,7 @@ index 0000000..d333024
 +extern const struct ddr_variant ddr_variants[];
 +extern const uint32_t ddr_variant_num;
 +
-+/* ID of the variant being initialized, saved with the training data */
++/* Variant being initialized, saved with the training data */
 +extern uint32_t Ddr_Variant_Cur;
 +/* Skip the QuickBoot flow, used to retrain after a variant mismatch */
 +extern bool Ddr_Force_Train;
