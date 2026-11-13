@@ -124,13 +124,6 @@ case "${1}" in
             esac
 
             case "${name}" in
-                *ifx*|*mt320*)
-                    [ -n "$(fw_printenv -n 'RegDomain')" ] || \
-                        die "Regulatory Domain not set for ${name} overlay"
-                    ;;
-            esac
-
-            case "${name}" in
                 m2*sdio*)
                     [ "${rootDevType:?}" != 'SD' ] || \
                         die 'M.2 SDIO cannot be used when booting from SD card'
