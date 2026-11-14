@@ -5,7 +5,10 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/python3-cryptography:"
 PV = "48.0.1"
 SRC_URI[sha256sum] = "266f4ee051abb2f725b74ef8072b521ce1feacf685a3364fa6a6b45548db791a"
 
-SRC_URI:remove = "file://0001-pyproject.toml-remove-benchmark-disable-option.patch"
+SRC_URI:remove = " \
+    file://0001-pyproject.toml-remove-benchmark-disable-option.patch \
+    file://0002-Fix-installing-stray-files-into-site-packages.patch \
+    "
 
 SRC_URI:remove = " \
     crate://crates.io/asn1/0.22.0 crate://crates.io/asn1_derive/0.22.0 \

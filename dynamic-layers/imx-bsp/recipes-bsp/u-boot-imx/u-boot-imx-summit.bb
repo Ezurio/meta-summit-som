@@ -50,7 +50,10 @@ do_compile:prepend:mx9-generic-bsp() {
         ln -sf "${STAGING_LIBDIR}/firmware/tee-pager_v2.bin" "${B}/tee.bin"
     fi
     ln -sf "${DEPLOY_DIR_IMAGE}/${ATF_MACHINE_NAME}" "${B}/bl31.bin"
-    ln -sf "${DEPLOY_DIR_IMAGE}/${SECO_FIRMWARE_NAME}" "${B}/${SECO_FIRMWARE_NAME}"
+    # SECO_FIRMWARE_NAME may list several containers (e.g. i.MX95 B0 and B1)
+    for fw in ${SECO_FIRMWARE_NAME}; do
+        ln -sf "${DEPLOY_DIR_IMAGE}/$fw" "${B}/$fw"
+    done
 }
 
 do_compile:prepend:mx95-generic-bsp() {
