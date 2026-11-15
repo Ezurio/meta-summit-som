@@ -1,5 +1,10 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
+# kernel.bbclass sets S to the shared kernel dir, so the git tree gets moved
+# there without a link left behind. Keep S in the work dir so that
+# do_symlink_kernsrc leaves a symlink to work-shared.
+S = "${UNPACKDIR}/${BP}"
+
 SRC_URI:append:summitsom = " \
     file://0001-ts3a227-jack.patch \
     file://0006-sound_ts3a227_support.patch \
