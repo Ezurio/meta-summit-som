@@ -5,14 +5,16 @@ Add the frame rate of each mode and implement the get_frame_interval pad
 op. Consumers such as the MediaTek camsys driver derive their timing from
 it and assume 30fps when it is missing.
 
+The op is also called by the legacy NXP ISI/CSI drivers with a NULL
+subdev state, so take the active state in that case.
+
 Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 Upstream-Status: Inappropriate [Not submitted upstream]
 ---
 diff --git a/drivers/media/i2c/ov5645.c b/drivers/media/i2c/ov5645.c
-index 30e312d..19b0ef3 100644
 --- a/drivers/media/i2c/ov5645.c
 +++ b/drivers/media/i2c/ov5645.c
-@@ -81,6 +81,7 @@ struct ov5645_mode_info {
+@@ -81,6 +81,7 @@
  	u32 data_size;
  	u32 pixel_clock;
  	u32 link_freq;
@@ -20,7 +22,7 @@ index 30e312d..19b0ef3 100644
  };
  
  struct ov5645 {
-@@ -515,7 +516,8 @@ static const struct ov5645_mode_info ov5645_mode_info_data[] = {
+@@ -515,7 +516,8 @@
  		.data = ov5645_setting_sxga,
  		.data_size = ARRAY_SIZE(ov5645_setting_sxga),
  		.pixel_clock = 112000000,
@@ -30,7 +32,7 @@ index 30e312d..19b0ef3 100644
  	},
  	{
  		.width = 1920,
-@@ -523,7 +525,8 @@ static const struct ov5645_mode_info ov5645_mode_info_data[] = {
+@@ -523,7 +525,8 @@
  		.data = ov5645_setting_1080p,
  		.data_size = ARRAY_SIZE(ov5645_setting_1080p),
  		.pixel_clock = 168000000,
@@ -40,7 +42,7 @@ index 30e312d..19b0ef3 100644
  	},
  	{
  		.width = 2592,
-@@ -531,7 +534,8 @@ static const struct ov5645_mode_info ov5645_mode_info_data[] = {
+@@ -531,7 +534,8 @@
  		.data = ov5645_setting_full,
  		.data_size = ARRAY_SIZE(ov5645_setting_full),
  		.pixel_clock = 168000000,
@@ -50,7 +52,7 @@ index 30e312d..19b0ef3 100644
  	},
  };
  
-@@ -1001,6 +1005,25 @@ rpm_put:
+@@ -1001,6 +1005,37 @@
  	return ret;
  }
  
@@ -60,12 +62,24 @@ index 30e312d..19b0ef3 100644
 +{
 +	const struct ov5645_mode_info *mode;
 +	struct v4l2_mbus_framefmt *format;
++	bool locked = false;
++
++	if (!fi)
++		return -EINVAL;
++
++	/* Legacy NXP ISI/CSI drivers call this op with a NULL state. */
++	if (!sd_state) {
++		sd_state = v4l2_subdev_lock_and_get_active_state(sd);
++		locked = true;
++	}
 +
 +	format = v4l2_subdev_state_get_format(sd_state, 0);
 +	mode = v4l2_find_nearest_size(ov5645_mode_info_data,
 +				      ARRAY_SIZE(ov5645_mode_info_data),
 +				      width, height, format->width,
 +				      format->height);
++	if (locked)
++		v4l2_subdev_unlock_state(sd_state);
 +
 +	fi->interval.numerator = 1;
 +	fi->interval.denominator = mode->fps;
@@ -76,7 +90,7 @@ index 30e312d..19b0ef3 100644
  static const struct v4l2_subdev_video_ops ov5645_video_ops = {
  	.s_stream = v4l2_subdev_s_stream_helper,
  };
-@@ -1012,6 +1035,7 @@ static const struct v4l2_subdev_pad_ops ov5645_subdev_pad_ops = {
+@@ -1012,6 +1047,7 @@
  	.get_fmt = v4l2_subdev_get_fmt,
  	.set_fmt = ov5645_set_format,
  	.get_selection = ov5645_get_selection,
