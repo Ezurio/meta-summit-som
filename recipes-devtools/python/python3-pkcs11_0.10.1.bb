@@ -8,7 +8,7 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=f68bda54505b4002e6ec86e08125ef79"
 
 PYPI_PACKAGE = "python_pkcs11"
 
-SRC_URI[sha256sum] = "8f49bcb072bca3d74837547dd77145e065ed333e5e8642e539f8b1aca7ce1725"
+SRC_URI[sha256sum] = "e0d7ccede3b3145a678d7c8c59b3c64dcebeb77c9146ad3394a4b1309c4ab2a2"
 
 DEPENDS += "python3-cython-native python3-setuptools-scm-native"
 
