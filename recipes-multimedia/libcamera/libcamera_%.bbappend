@@ -1,1 +1,1 @@
-PACKAGECONFIG:summitsom ?= "gst pycamera"
+PACKAGECONFIG:summitsom = "gst pycamera python"

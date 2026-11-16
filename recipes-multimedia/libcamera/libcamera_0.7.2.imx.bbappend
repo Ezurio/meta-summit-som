@@ -1,1 +1,0 @@
-PACKAGECONFIG:summitsom = "gst python"
