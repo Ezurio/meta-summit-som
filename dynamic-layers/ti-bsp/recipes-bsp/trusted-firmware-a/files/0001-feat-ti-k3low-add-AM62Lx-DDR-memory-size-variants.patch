@@ -1,0 +1,224 @@
+From 9c2fbe499b3a6e39757acb8b1fe6cb9972e14c93 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 15 Nov 2026 17:46:42 -0500
+Subject: [PATCH 1/2] feat(ti): k3low: add AM62Lx DDR memory size variants
+
+The AM62Lx DDR config table is generated for one memory size, and
+AM62L_DDR_RAM_SIZE only changed the size programmed into the V2A control
+register, leaving the controller configured for the largest part.
+
+The config table is now the 2GB one and AM62L_DDR_RAM_SIZE selects the 2GB,
+1GB or 512MB variant, which patches the few registers that depend on the
+density (CTL 317/318 and PI 77) after the table is written.
+
+Upstream-Status: Inappropriate [board specific memory autodetection]
+---
+ .../common/drivers/k3-ddrss/am62l-ddrss.c     | 50 +++++++++++++--
+ .../drivers/k3-ddrss/am62lx_ddr_config.h      | 25 ++++++++
+ .../drivers/k3-ddrss/am62lx_ddr_variants.c    | 62 +++++++++++++++++++
+ plat/ti/k3low/platform.mk                     |  1 +
+ 4 files changed, 133 insertions(+), 5 deletions(-)
+ create mode 100644 plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c
+
+diff --git a/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c b/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c
+index b620a57..27d53fa 100644
+--- a/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c
++++ b/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c
+@@ -391,11 +391,35 @@ static void lpm_restore_ddr(lpddr4_privatedata *pd, lpddr4_obj *driverdt)
+ 	mmio_write_32((WKUP_CTRL_MMR_SEC_4_BASE + DDR32SS_PMCTRL), 0x0);
+ }
+ 
++static void ddr_apply_patch(const lpddr4_privatedata *pd, lpddr4_obj *driverdt,
++			    lpddr4_regblock block,
++			    const struct am62lx_ddr_reg_patch *patch,
++			    uint32_t num)
++{
++	uint32_t i;
++
++	for (i = 0U; i < num; i++)
++		driverdt->writereg(pd, block, patch[i].reg, patch[i].val);
++}
++
++static const struct am62lx_ddr_variant *ddr_find_variant(uint64_t size)
++{
++	uint32_t i;
++
++	for (i = 0U; i < am62lx_ddr_num_variants; i++) {
++		if (am62lx_ddr_variants[i].size == size)
++			return &am62lx_ddr_variants[i];
++	}
++
++	return NULL;
++}
++
+ /*************************************************************************
+- * Function to change DDRSS PLL clock. It is called by the lpddr4 driver
+- * during training
++ * Function to configure and start the DDR controller for the given memory
++ * size. The config table is for the largest size, the registers that
++ * depend on the size are patched for the smaller ones.
+  ************************************************************************/
+-int am62l_lpddr4_init(void)
++static int am62l_lpddr4_setup(uint64_t ddr_ram_size)
+ {
+ 	uint16_t configsize = 0U;
+ 	uint32_t status = 0U;
+@@ -407,15 +431,19 @@ int am62l_lpddr4_init(void)
+ 	uint32_t regval;
+ 	uint32_t sdram_idx;
+ 	uint32_t v2a_ctl_reg;
+-	uint64_t ddr_ram_size;
+ 	int ret;
+ 	bool restore;
++	const struct am62lx_ddr_variant *variant = ddr_find_variant(ddr_ram_size);
++
++	if (variant == NULL) {
++		ERROR("BL1: no DDR config for size 0x%" PRIx64 "\n", ddr_ram_size);
++		return -EINVAL;
++	}
+ 
+ 	ddrss.ddr_fhs_cnt = am62lx_ddr_cfg.ddr_fhs_cnt;
+ 	ddrss.ddr_freq0   = am62lx_ddr_cfg.ddr_freq0;
+ 	ddrss.ddr_freq1   = am62lx_ddr_cfg.ddr_freq1;
+ 	ddrss.ddr_freq2   = am62lx_ddr_cfg.ddr_freq2;
+-	ddr_ram_size      = AM62L_DDR_RAM_SIZE;
+ 
+ 	ddrss.dram_class = CPS_FLD_READ(LPDDR4__DRAM_CLASS__FLD,
+ 					am62lx_ddr_cfg.ctl_data[0]);
+@@ -486,6 +514,13 @@ int am62l_lpddr4_init(void)
+ 	driverdt->writephyconfigex(pd, am62lx_ddr_cfg.phy_data,
+ 				   LPDDR4_INTR_PHY_REG_COUNT);
+ 
++	ddr_apply_patch(pd, driverdt, LPDDR4_CTL_REGS, variant->ctl_patch,
++			variant->ctl_num);
++	ddr_apply_patch(pd, driverdt, LPDDR4_PHY_INDEP_REGS, variant->pi_patch,
++			variant->pi_num);
++	ddr_apply_patch(pd, driverdt, LPDDR4_PHY_REGS, variant->phy_patch,
++			variant->phy_num);
++
+ 	TH_OFFSET_FROM_REG(LPDDR4__START__REG, CTL_SHIFT, offset);
+ 	driverdt->readreg(pd, LPDDR4_CTL_REGS, offset, &regval);
+ 	if (CPS_FLD_READ(LPDDR4__START__FLD, regval) != 0) {
+@@ -526,3 +561,8 @@ int am62l_lpddr4_init(void)
+ 
+ 	return 0;
+ }
++
++int am62l_lpddr4_init(void)
++{
++	return am62l_lpddr4_setup(AM62L_DDR_RAM_SIZE);
++}
+diff --git a/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h
+index 2225a4e..9345edf 100644
+--- a/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h
++++ b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h
+@@ -32,4 +32,29 @@ struct am62lx_ddr_config {
+ 
+ extern const struct am62lx_ddr_config am62lx_ddr_cfg;
+ 
++/* A register of the DDR config table that is overridden */
++struct am62lx_ddr_reg_patch {
++	uint16_t reg;
++	uint32_t val;
++};
++
++/*
++ * A supported memory size. The DDR config table is the one of the largest
++ * size, the smaller ones only differ from it by a few registers.
++ */
++struct am62lx_ddr_variant {
++	const char *name;
++	uint64_t size;
++	const struct am62lx_ddr_reg_patch *ctl_patch;
++	uint32_t ctl_num;
++	const struct am62lx_ddr_reg_patch *pi_patch;
++	uint32_t pi_num;
++	const struct am62lx_ddr_reg_patch *phy_patch;
++	uint32_t phy_num;
++};
++
++/* Ordered from the largest size to the smallest */
++extern const struct am62lx_ddr_variant am62lx_ddr_variants[];
++extern const uint32_t am62lx_ddr_num_variants;
++
+ #endif /* AM62LX_DDR_CONFIG_H */
+diff --git a/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c
+new file mode 100644
+index 0000000..2ca2fa0
+--- /dev/null
++++ b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * AM62Lx DDR memory size variants
++ *
++ * The DDR config table is the 2GB one (16Gb per channel, SDRAM_IDX 15), the
++ * smaller sizes differ from it only in the registers that depend on the
++ * density: the controller max row and the PI chip select address range.
++ * Generated from the SysConfig tables of the 8Gb and 4Gb parts.
++ */
++
++#include <stddef.h>
++
++#include <lib/utils_def.h>
++
++#include <am62lx_ddr_config.h>
++
++#define SZ_512M		0x20000000ULL
++#define SZ_1G		0x40000000ULL
++#define SZ_2G		0x80000000ULL
++
++static const struct am62lx_ddr_reg_patch ctl_1gb[] = {
++	{ 317U, 0x00000101U },
++	{ 318U, 0x1FFF0000U },
++};
++
++static const struct am62lx_ddr_reg_patch pi_1gb[] = {
++	{ 77U, 0x08010100U },
++};
++
++static const struct am62lx_ddr_reg_patch ctl_512mb[] = {
++	{ 317U, 0x00000202U },
++	{ 318U, 0x0FFF0000U },
++};
++
++static const struct am62lx_ddr_reg_patch pi_512mb[] = {
++	{ 77U, 0x08020100U },
++};
++
++const struct am62lx_ddr_variant am62lx_ddr_variants[] = {
++	{
++		.name = "2GB",
++		.size = SZ_2G,
++	},
++	{
++		.name = "1GB",
++		.size = SZ_1G,
++		.ctl_patch = ctl_1gb,
++		.ctl_num = ARRAY_SIZE(ctl_1gb),
++		.pi_patch = pi_1gb,
++		.pi_num = ARRAY_SIZE(pi_1gb),
++	},
++	{
++		.name = "512MB",
++		.size = SZ_512M,
++		.ctl_patch = ctl_512mb,
++		.ctl_num = ARRAY_SIZE(ctl_512mb),
++		.pi_patch = pi_512mb,
++		.pi_num = ARRAY_SIZE(pi_512mb),
++	},
++};
++
++const uint32_t am62lx_ddr_num_variants = ARRAY_SIZE(am62lx_ddr_variants);
+diff --git a/plat/ti/k3low/platform.mk b/plat/ti/k3low/platform.mk
+index b0c8f8d..5a6d93c 100644
+--- a/plat/ti/k3low/platform.mk
++++ b/plat/ti/k3low/platform.mk
+@@ -55,6 +55,7 @@ K3_LPDDR4_SOURCES	+= 	\
+ 				${PLAT_PATH}/common/drivers/k3-ddrss/lpddr4_16bit_ctl_regs_rw_masks.c \
+ 				${PLAT_PATH}/common/drivers/k3-ddrss/lpddr4_16bit.c \
+ 				${PLAT_PATH}/common/drivers/k3-ddrss/am62lx_ddr_config.c \
++				${PLAT_PATH}/common/drivers/k3-ddrss/am62lx_ddr_variants.c \
+ 
+ 
+ BL1_SOURCES		+=	\

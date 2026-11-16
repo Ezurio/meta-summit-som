@@ -1,0 +1,195 @@
+From c1754f07b8ecfa053725622dd0f0509e4326d8aa Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 15 Nov 2026 17:46:49 -0500
+Subject: [PATCH 2/2] feat(ti): k3low: autodetect the AM62Lx DDR size from MR8
+
+The DDR is initialised for the largest size and the LPDDR4 density is read
+from MR8 of chip 0 after the training, as the DRAM does not return the mode
+register data before it. If the density is smaller, the DDR is set up again
+for the matching variant, and the smallest one is used when the density is
+not known or the init of a larger size fails. AM62L_DDR_RAM_SIZE is not used
+anymore.
+
+The size is not detected when the DDR is retained across RTC only + DDR, the
+largest variant is used then.
+
+Upstream-Status: Inappropriate [board specific memory autodetection]
+---
+ .../common/drivers/k3-ddrss/am62l-ddrss.c     | 111 +++++++++++++++++-
+ .../drivers/k3-ddrss/am62lx_ddr_config.h      |   1 +
+ .../drivers/k3-ddrss/am62lx_ddr_variants.c    |   3 +
+ 3 files changed, 111 insertions(+), 4 deletions(-)
+
+diff --git a/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c b/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c
+index 27d53fa..3cffdb6 100644
+--- a/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c
++++ b/plat/ti/k3low/common/drivers/k3-ddrss/am62l-ddrss.c
+@@ -391,6 +391,13 @@ static void lpm_restore_ddr(lpddr4_privatedata *pd, lpddr4_obj *driverdt)
+ 	mmio_write_32((WKUP_CTRL_MMR_SEC_4_BASE + DDR32SS_PMCTRL), 0x0);
+ }
+ 
++static bool ddr_is_restore(void)
++{
++	return mmio_read_32(WKUP_CTRL_MMR_SEC_5_BASE +
++			    CANUART_WAKE_OFF_MODE_STAT) ==
++	       RTC_ONLY_PLUS_DDR_MAGIC_WORD;
++}
++
+ static void ddr_apply_patch(const lpddr4_privatedata *pd, lpddr4_obj *driverdt,
+ 			    lpddr4_regblock block,
+ 			    const struct am62lx_ddr_reg_patch *patch,
+@@ -528,9 +535,7 @@ static int am62l_lpddr4_setup(uint64_t ddr_ram_size)
+ 		return -ENXIO;
+ 	}
+ 
+-	restore = (mmio_read_32((WKUP_CTRL_MMR_SEC_5_BASE +
+-				 CANUART_WAKE_OFF_MODE_STAT)) ==
+-		   RTC_ONLY_PLUS_DDR_MAGIC_WORD);
++	restore = ddr_is_restore();
+ 	if (restore) {
+ 		INFO("Exiting RTC only + DDR");
+ 		lpm_restore_ddr(pd, driverdt);
+@@ -562,7 +567,105 @@ static int am62l_lpddr4_setup(uint64_t ddr_ram_size)
+ 	return 0;
+ }
+ 
++/* READ_MODEREG: MR number, chip number and the trigger bit */
++#define DDR_MRR(mr, chip)	((1U << 16) | ((uint32_t)(chip) << 8) | (uint32_t)(mr))
++/* Density and I/O width, without the SDRAM type bits */
++#define DDR_MR8_MASK		0xfcU
++
++static int ddr_read_mr8(uint32_t *mr8)
++{
++	uintptr_t reg = DDRSS_CTL_CFG + 4U * 189U;
++	uint32_t cmd = DDR_MRR(8, 0) << 8;
++	uint32_t i;
++	bool done = false;
++
++	/* The init MRRs leave the done flag set, which would end the wait early */
++	ddrss.driverdt->ackctlinterrupt(&ddrss.pd, LPDDR4_INTR_MR_READ_DONE);
++	ddrss.driverdt->ackctlinterrupt(&ddrss.pd, LPDDR4_INTR_MRR_ERROR);
++
++	/* Set the request first and then the trigger */
++	mmio_write_32(reg, cmd & ~BIT(24));
++	mmio_write_32(reg, cmd);
++
++	for (i = 0U; (i < 100000U) && !done; i++) {
++		if (ddrss.driverdt->checkctlinterrupt(&ddrss.pd,
++						      LPDDR4_INTR_MR_READ_DONE,
++						      &done) != 0U)
++			break;
++	}
++
++	*mr8 = mmio_read_32(DDRSS_CTL_CFG + 4U * 190U) & 0xffU;
++	ddrss.driverdt->ackctlinterrupt(&ddrss.pd, LPDDR4_INTR_MR_READ_DONE);
++
++	return done ? 0 : -EIO;
++}
++
++/*
++ * Find the memory size by reading MR8 of the DRAM. The DRAM can be read only
++ * after the init and training, which depend on the density, so try the sizes
++ * from the largest to the smallest until the DRAM reports the same one.
++ * The DDR is fully reset by every setup, so a failed try can be repeated.
++ */
++static int am62l_lpddr4_autodetect(void)
++{
++	const struct am62lx_ddr_variant *variant = &am62lx_ddr_variants[0];
++	const struct am62lx_ddr_variant *smallest =
++		&am62lx_ddr_variants[am62lx_ddr_num_variants - 1U];
++	uint32_t tries;
++	uint32_t mr8;
++	uint32_t i;
++	int ret;
++
++	/* The DDR is retained, the detected size is not known */
++	if (ddr_is_restore())
++		return am62l_lpddr4_setup(variant->size);
++
++	for (tries = 0U; tries <= am62lx_ddr_num_variants; tries++) {
++		NOTICE("BL1: DDR: trying %s\n", variant->name);
++
++		ret = am62l_lpddr4_setup(variant->size);
++		if (ret != 0) {
++			/* The training can fail if the DRAM is smaller */
++			if (variant == smallest)
++				return ret;
++			WARN("BL1: DDR: %s failed (%d)\n", variant->name, ret);
++			variant++;
++			continue;
++		}
++
++		if (ddr_read_mr8(&mr8) != 0) {
++			WARN("BL1: DDR: MR8 read failed, keeping %s\n",
++			     variant->name);
++			return 0;
++		}
++
++		NOTICE("BL1: DDR: MR8=0x%02x\n", mr8);
++
++		if ((mr8 & DDR_MR8_MASK) == variant->mr8) {
++			NOTICE("BL1: DDR: found %s\n", variant->name);
++			return 0;
++		}
++
++		for (i = 0U; i < am62lx_ddr_num_variants; i++) {
++			if ((mr8 & DDR_MR8_MASK) == am62lx_ddr_variants[i].mr8)
++				break;
++		}
++
++		if (i == am62lx_ddr_num_variants) {
++			ERROR("BL1: DDR: unknown density, using %s\n",
++			      smallest->name);
++			if (variant == smallest)
++				return 0;
++			variant = smallest;
++		} else {
++			variant = &am62lx_ddr_variants[i];
++		}
++	}
++
++	return -ENODEV;
++}
++
+ int am62l_lpddr4_init(void)
+ {
+-	return am62l_lpddr4_setup(AM62L_DDR_RAM_SIZE);
++	return am62l_lpddr4_autodetect();
+ }
+diff --git a/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h
+index 9345edf..f6b262f 100644
+--- a/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h
++++ b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_config.h
+@@ -45,6 +45,7 @@ struct am62lx_ddr_reg_patch {
+ struct am62lx_ddr_variant {
+ 	const char *name;
+ 	uint64_t size;
++	uint8_t mr8;	/* LPDDR4 MR8 without the type bits, see ddr_autodetect */
+ 	const struct am62lx_ddr_reg_patch *ctl_patch;
+ 	uint32_t ctl_num;
+ 	const struct am62lx_ddr_reg_patch *pi_patch;
+diff --git a/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c
+index 2ca2fa0..d9ab9a2 100644
+--- a/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c
++++ b/plat/ti/k3low/common/drivers/k3-ddrss/am62lx_ddr_variants.c
+@@ -40,10 +40,12 @@ const struct am62lx_ddr_variant am62lx_ddr_variants[] = {
+ 	{
+ 		.name = "2GB",
+ 		.size = SZ_2G,
++		.mr8 = 0x18,
+ 	},
+ 	{
+ 		.name = "1GB",
+ 		.size = SZ_1G,
++		.mr8 = 0x10,
+ 		.ctl_patch = ctl_1gb,
+ 		.ctl_num = ARRAY_SIZE(ctl_1gb),
+ 		.pi_patch = pi_1gb,
+@@ -52,6 +54,7 @@ const struct am62lx_ddr_variant am62lx_ddr_variants[] = {
+ 	{
+ 		.name = "512MB",
+ 		.size = SZ_512M,
++		.mr8 = 0x08,
+ 		.ctl_patch = ctl_512mb,
+ 		.ctl_num = ARRAY_SIZE(ctl_512mb),
+ 		.pi_patch = pi_512mb,

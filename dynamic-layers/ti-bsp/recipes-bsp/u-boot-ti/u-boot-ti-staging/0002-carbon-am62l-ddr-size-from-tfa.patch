@@ -1,0 +1,155 @@
+From b58f49fa40102a22effe89ba64c24f7605b5b5d1 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 15 Nov 2026 16:44:38 -0500
+Subject: [PATCH] carbon_am62l: take the DDR size from TF-A
+
+TF-A initializes the DDR and detects its size, which it programs into the
+SDRAM_IDX field of the DDRSS V2A control register. There is no DDR driver in
+U-Boot for the AM62Lx, so the DT memory node holds the default size.
+
+Read the size back in SPL, use it for the SPL memory setup and update the
+memory node passed to U-Boot proper, which in turn updates the OS DT. Fall
+back to the DT if the register has an unexpected value.
+
+Upstream-Status: Inappropriate [board specific memory autodetection]
+---
+ arch/arm/dts/k3-am62l-carbon-som.dtsi    |  2 +-
+ board/summit/carbon-am62l/carbon-am62l.c | 10 +++++
+ board/summit/common/k3-common.c          | 54 +++++++++++++++++++++++-
+ 3 files changed, 64 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/dts/k3-am62l-carbon-som.dtsi b/arch/arm/dts/k3-am62l-carbon-som.dtsi
+index 785f6e77a56..bf13e13b298 100644
+--- a/arch/arm/dts/k3-am62l-carbon-som.dtsi
++++ b/arch/arm/dts/k3-am62l-carbon-som.dtsi
+@@ -51,7 +51,7 @@
+ 
+ 	memory: memory@80000000 {
+ 		device_type = "memory";
+-		/* 2G RAM */
++		/* Default size, SPL sets the size detected by TF-A */
+ 		reg = <0x00000000 0x80000000 0x00000000 0x80000000>;
+ 	};
+ 
+diff --git a/board/summit/carbon-am62l/carbon-am62l.c b/board/summit/carbon-am62l/carbon-am62l.c
+index f25cf08425c..80f00a954f8 100644
+--- a/board/summit/carbon-am62l/carbon-am62l.c
++++ b/board/summit/carbon-am62l/carbon-am62l.c
+@@ -7,6 +7,8 @@
+  */
+ 
+ #include <env.h>
++#include <spl.h>
++#include <asm/arch/k3-ddr.h>
+ 
+ #include "../common/common.h"
+ 
+@@ -15,6 +17,14 @@ int board_init(void)
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_SPL_BUILD
++/* Pass the memory size, taken from TF-A, to U-Boot proper and the OS */
++void spl_perform_board_fixups(struct spl_image_info *spl_image)
++{
++	fixup_memory_node(spl_image);
++}
++#endif
++
+ #ifdef CONFIG_BOARD_LATE_INIT
+ int board_late_init(void)
+ {
+diff --git a/board/summit/common/k3-common.c b/board/summit/common/k3-common.c
+index 7c4f2954562..c981c1b4a8b 100644
+--- a/board/summit/common/k3-common.c
++++ b/board/summit/common/k3-common.c
+@@ -5,6 +5,7 @@
+  * Copyright (C) 2024 Ezurio
+  *
+  */
++#include <fdtdec.h>
+ #include <init.h>
+ #include <spl.h>
+ #include <mmc.h>
+@@ -12,11 +13,25 @@
+ #include <env_internal.h>
+ #include <asm/arch/hardware.h>
+ #include <asm/global_data.h> 
++#include <asm/io.h>
++#include <linux/bitfield.h>
++#include <linux/sizes.h>
+ 
+ #include "common.h"
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
++/*
++ * TF-A (BL1) initializes the DDR on the AM62Lx and programs the memory size,
++ * which it detects from the DRAM, into the DDRSS V2A control register.
++ */
++#define AM62L_DDRSS_V2A_CTL_REG			0x0f300020
++#define AM62L_DDRSS_V2A_SDRAM_IDX_MASK		GENMASK(9, 5)
++#define AM62L_DDRSS_V2A_SDRAM_IDX_BASE_SHIFT	16
++
++#define AM62L_DDR_SIZE_MIN			SZ_128M
++#define AM62L_DDR_SIZE_MAX			SZ_4G
++
+ static int __maybe_unused emmc_get_boot_side(int dev)
+ {
+ 	struct mmc *mmc;
+@@ -151,8 +166,39 @@ void set_bootside(void)
+ 	}
+ }
+ 
++/*
++ * The DT has the default memory size, SPL gets the real one from TF-A. U-Boot
++ * proper gets it from the DT node which SPL updates.
++ */
++static u64 ddr_get_size(void)
++{
++	u32 idx;
++	u64 size;
++
++	if (!IS_ENABLED(CONFIG_SOC_K3_AM62L3) || !IS_ENABLED(CONFIG_SPL_BUILD))
++		return 0;
++
++	idx = FIELD_GET(AM62L_DDRSS_V2A_SDRAM_IDX_MASK,
++			readl(AM62L_DDRSS_V2A_CTL_REG));
++	size = 1ULL << (idx + AM62L_DDRSS_V2A_SDRAM_IDX_BASE_SHIFT);
++
++	if (size < AM62L_DDR_SIZE_MIN || size > AM62L_DDR_SIZE_MAX) {
++		pr_warn("DDR size is not valid, using the DT\n");
++		return 0;
++	}
++
++	return size;
++}
++
+ int dram_init(void)
+ {
++	u64 size = ddr_get_size();
++
++	if (size) {
++		gd->ram_size = size;
++		return 0;
++	}
++
+ 	if (!gd->ram_size)
+ 		return fdtdec_setup_mem_size_base();
+ 
+@@ -161,5 +207,11 @@ int dram_init(void)
+ 
+ int dram_init_banksize(void)
+ {
+-	return fdtdec_setup_memory_banksize();
++	if (!ddr_get_size())
++		return fdtdec_setup_memory_banksize();
++
++	gd->bd->bi_dram[0].start = CFG_SYS_SDRAM_BASE;
++	gd->bd->bi_dram[0].size = gd->ram_size;
++
++	return 0;
+ }
+-- 
+2.56.1
+

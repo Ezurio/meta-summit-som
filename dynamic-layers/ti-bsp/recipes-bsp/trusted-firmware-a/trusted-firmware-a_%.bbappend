@@ -2,9 +2,12 @@ FILESEXTRAPATHS:prepend:summitsom := "${THISDIR}/files:"
 
 SRC_URI:append:am62lxx:summitsom = " \
     file://am62lx_carbon_2g_lp4_50_800.h \
+    file://0001-feat-ti-k3low-add-AM62Lx-DDR-memory-size-variants.patch \
+    file://0002-feat-ti-k3low-autodetect-the-AM62Lx-DDR-size-from-MR.patch \
     "
 
+# The 2GB table is the base, the 1GB and 512MB variants patch the registers
+# that depend on the density. The size is detected from LPDDR4 MR8.
 EXTRA_OEMAKE:append:am62lxx:summitsom = "\
     DDR_CFG_HEADER=${UNPACKDIR}/am62lx_carbon_2g_lp4_50_800.h \
-    AM62L_DDR_RAM_SIZE=0x80000000ULL \
     "
