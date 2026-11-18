@@ -3,7 +3,7 @@ Upstream-Status: Inappropriate No time for upstreaming
 
 diff --git a/arch/arm/dts/k3-am62l-carbon-binman.dtsi b/arch/arm/dts/k3-am62l-carbon-binman.dtsi
 new file mode 100644
-index 00000000000..21a3aea6551
+index 00000000000..b3fff6df601
 --- /dev/null
 +++ b/arch/arm/dts/k3-am62l-carbon-binman.dtsi
 @@ -0,0 +1,246 @@
@@ -255,10 +255,10 @@ index 00000000000..21a3aea6551
 +};
 diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 new file mode 100644
-index 00000000000..a6a2c8d5860
+index 00000000000..cf825275b41
 --- /dev/null
 +++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,154 @@
 +// SPDX-License-Identifier: GPL-2.0-only or MIT
 +/*
 + * Copyright (C) 2026 Ezurio LLC
@@ -390,9 +390,17 @@ index 00000000000..a6a2c8d5860
 +	bootph-all;
 +};
 +
-+&usb0 {
-+	/delete-property/ bootph-all;
++#ifdef CONFIG_SPL_DFU
++/* Required for USB DFU boot */
++&usbss0 {
++	bootph-all;
 +};
++
++&usb0 {
++	dr_mode = "peripheral";
++	bootph-all;
++};
++#endif
 +
 +&dphy_tx0 {
 +	/delete-property/ bootph-all;
@@ -439,7 +447,7 @@ index 00000000000..c14f4e0b468
 +};
 diff --git a/arch/arm/dts/k3-am62l-carbon-som.dtsi b/arch/arm/dts/k3-am62l-carbon-som.dtsi
 new file mode 100644
-index 00000000000..a1c753a44bc
+index 00000000000..785f6e77a56
 --- /dev/null
 +++ b/arch/arm/dts/k3-am62l-carbon-som.dtsi
 @@ -0,0 +1,1209 @@
@@ -2358,12 +2366,58 @@ index 00000000000..7c4f2954562
 +{
 +	return fdtdec_setup_memory_banksize();
 +}
+diff --git a/common/spl/spl_dfu.c b/common/spl/spl_dfu.c
+index 7d21bb4d16a..ff1719e7a6c 100644
+--- a/common/spl/spl_dfu.c
++++ b/common/spl/spl_dfu.c
+@@ -27,6 +27,7 @@
+ #define MAGIC_WORD_SIZE 4
+ #define BOOT_PHASE_STRING_SIZE 63
+ 
++#if CONFIG_IS_ENABLED(ENV_SUPPORT)
+ static int run_dfu(int usb_index, char *interface, char *devstring)
+ {
+ 	int ret;
+@@ -42,6 +43,7 @@ exit:
+ 	dfu_free_entities();
+ 	return ret;
+ }
++#endif
+ 
+ #ifdef CONFIG_SPL_PCI_DFU
+ static int dfu_over_pcie(void)
+@@ -128,6 +130,7 @@ int spl_dfu_cmd(int usbctrl, char *dfu_alt_info, char *interface, char *devstr)
+ 		return dfu_over_pcie();
+ #endif
+ 
++#if CONFIG_IS_ENABLED(ENV_SUPPORT)
+ 	/* set default environment */
+ 	env_set_default(NULL, 0);
+ 	str_env = env_get(dfu_alt_info);
+@@ -144,4 +147,17 @@ int spl_dfu_cmd(int usbctrl, char *dfu_alt_info, char *interface, char *devstr)
+ 
+ 	/* invoke dfu command */
+ 	return run_dfu(usbctrl, interface, devstr);
++#else
++	str_env = strdup(CONFIG_SPL_DFU_ALT_INFO);
++	if (!str_env)
++		return -ENOMEM;
++
++	ret = dfu_config_entities(str_env, interface, devstr);
++	free(str_env);
++	if (!ret)
++		run_usb_dnl_gadget(usbctrl, "usb_dnl_dfu");
++
++	dfu_free_entities();
++	return ret;
++#endif
+ }
 diff --git a/configs/carbon_am62l_defconfig b/configs/carbon_am62l_defconfig
 new file mode 100644
-index 00000000000..427867c4291
+index 00000000000..d67f3b577af
 --- /dev/null
 +++ b/configs/carbon_am62l_defconfig
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,171 @@
 +CONFIG_ARM=y
 +CONFIG_ARCH_K3=y
 +CONFIG_TEXT_BASE=0x84000000
@@ -2402,7 +2456,7 @@ index 00000000000..427867c4291
 +# CONFIG_LOCALVERSION_AUTO is not set
 +# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
 +# CONFIG_EFI_LOADER is not set
-+CONFIG_FIT_SIGNATURE_MAX_SIZE=0x1000000
++CONFIG_FIT_SIGNATURE_MAX_SIZE=0x4000000
 +CONFIG_FIT_RSASSA_PSS=y
 +# CONFIG_FIT_PRINT is not set
 +CONFIG_SPL_FIT_SIGNATURE=y
@@ -2419,7 +2473,6 @@ index 00000000000..427867c4291
 +CONFIG_SPL_SYS_MMCSD_RAW_MODE=y
 +CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_SECTOR=0x1400
 +CONFIG_SPL_DMA=y
-+CONFIG_SPL_ENV_SUPPORT=y
 +CONFIG_SPL_FS_LOAD_PAYLOAD_NAME="u-boot.img"
 +CONFIG_SPL_I2C=y
 +CONFIG_SPL_DM_MAILBOX=y
@@ -2546,6 +2599,124 @@ index 00000000000..b17f27bb970
 +
 +CONFIG_ENV_REDUNDANT=n
 +CONFIG_ENV_OFFSET=0x380000
+diff --git a/configs/carbon_am62l_emmc_usb_defconfig b/configs/carbon_am62l_emmc_usb_defconfig
+new file mode 100644
+index 00000000000..619dbcc93b8
+--- /dev/null
++++ b/configs/carbon_am62l_emmc_usb_defconfig
+@@ -0,0 +1,4 @@
++#include <configs/carbon_am62l_emmc_defconfig>
++#include <configs/carbon_am62l_usb.config>
++
++CONFIG_SPL_DFU_ALT_INFO="u-boot.img ram 0x83000000 0x400000"
+diff --git a/configs/carbon_am62l_usb.config b/configs/carbon_am62l_usb.config
+new file mode 100644
+index 00000000000..8a3011054be
+--- /dev/null
++++ b/configs/carbon_am62l_usb.config
+@@ -0,0 +1,31 @@
++# USB download boot: SPL loads u-boot.img into RAM through DFU, U-Boot loads the image through fastboot
++CONFIG_SPL_RAM_SUPPORT=y
++CONFIG_SPL_RAM_DEVICE=y
++CONFIG_SPL_USB_GADGET=y
++CONFIG_SPL_DFU=y
++CONFIG_CMD_DFU=y
++CONFIG_CMDLINE=y
++CONFIG_SYSCON=y
++CONFIG_SPL_SYSCON=y
++CONFIG_MISC=y
++CONFIG_SPL_MISC=y
++CONFIG_DFU_RAM=y
++CONFIG_SYS_DFU_DATA_BUF_SIZE=0x40000
++CONFIG_SYS_DFU_MAX_FILE_SIZE=0x800000
++CONFIG_USB=y
++CONFIG_DM_USB_GADGET=y
++CONFIG_SPL_DM_USB_GADGET=y
++CONFIG_USB_DWC3=y
++CONFIG_USB_DWC3_GENERIC=y
++CONFIG_SPL_USB_DWC3_GENERIC=y
++CONFIG_SPL_USB_DWC3_AM62=y
++CONFIG_USB_DWC3_AM62=y
++CONFIG_USB_GADGET=y
++CONFIG_USB_GADGET_MANUFACTURER="Ezurio"
++CONFIG_USB_GADGET_VENDOR_NUM=0x1fa3
++CONFIG_USB_GADGET_PRODUCT_NUM=0x0003
++CONFIG_USB_GADGET_DOWNLOAD=y
++CONFIG_USB_GADGET_OS_DESCRIPTORS=y
++CONFIG_USB_FUNCTION_FASTBOOT=y
++CONFIG_FASTBOOT_BUF_ADDR=0x90000000
++CONFIG_FASTBOOT_OEM_RUN=y
+diff --git a/configs/carbon_am62l_usb_defconfig b/configs/carbon_am62l_usb_defconfig
+new file mode 100644
+index 00000000000..d4c26e393ee
+--- /dev/null
++++ b/configs/carbon_am62l_usb_defconfig
+@@ -0,0 +1,4 @@
++#include <configs/carbon_am62l_defconfig>
++#include <configs/carbon_am62l_usb.config>
++
++CONFIG_SPL_DFU_ALT_INFO="u-boot.img ram 0x83000000 0x400000"
+diff --git a/drivers/dfu/dfu.c b/drivers/dfu/dfu.c
+index eefdf44ec87..5a9d4be313e 100644
+--- a/drivers/dfu/dfu.c
++++ b/drivers/dfu/dfu.c
+@@ -222,7 +222,7 @@ unsigned char *dfu_get_buf(struct dfu_entity *dfu)
+ 	if (dfu_buf != NULL)
+ 		return dfu_buf;
+ 
+-	s = env_get("dfu_bufsiz");
++	s = CONFIG_IS_ENABLED(ENV_SUPPORT) ? env_get("dfu_bufsiz") : NULL;
+ 	if (s)
+ 		dfu_buf_size = (unsigned long)simple_strtol(s, NULL, 0);
+ 
+@@ -245,7 +245,7 @@ static char *dfu_get_hash_algo(void)
+ {
+ 	char *s;
+ 
+-	s = env_get("dfu_hash_algo");
++	s = CONFIG_IS_ENABLED(ENV_SUPPORT) ? env_get("dfu_hash_algo") : NULL;
+ 	if (!s)
+ 		return NULL;
+ 
+diff --git a/drivers/usb/gadget/Kconfig b/drivers/usb/gadget/Kconfig
+index 7e08aeab904..ece685a80e3 100644
+--- a/drivers/usb/gadget/Kconfig
++++ b/drivers/usb/gadget/Kconfig
+@@ -347,6 +347,7 @@ choice
+ config SPL_DFU_RAM
+ 	bool "RAM device"
+ 	depends on SPL_DFU && SPL_RAM_SUPPORT
++	select SPL_STRTO
+ 	help
+ 	 select RAM/DDR memory device for loading binary images
+ 	 (u-boot/kernel) to the selected device partition using
+@@ -354,6 +355,13 @@ config SPL_DFU_RAM
+ 
+ endchoice
+ 
++config SPL_DFU_ALT_INFO
++	string "DFU alternate settings string used by SPL without environment"
++	depends on SPL_DFU && !SPL_ENV_SUPPORT
++	help
++	  dfu_alt_info string, e.g. "u-boot.img ram 0x41000000 0x400000",
++	  used when SPL has no environment to read it from.
++
+ config SPL_USB_SDP_SUPPORT
+ 	bool "Support SDP (Serial Download Protocol) in SPL"
+ 	depends on SPL_SERIAL
+diff --git a/drivers/usb/gadget/f_dfu.c b/drivers/usb/gadget/f_dfu.c
+index ca8b36e077b..97d1a10548d 100644
+--- a/drivers/usb/gadget/f_dfu.c
++++ b/drivers/usb/gadget/f_dfu.c
+@@ -748,7 +748,7 @@ static int dfu_bind(struct usb_configuration *c, struct usb_function *f)
+ 
+ 	cdev->req->context = f_dfu;
+ 
+-	s = env_get("serial#");
++	s = CONFIG_IS_ENABLED(ENV_SUPPORT) ? env_get("serial#") : NULL;
+ 	if (s)
+ 		g_dnl_set_serialnumber((char *)s);
+ 
 diff --git a/env/env.c b/env/env.c
 index 7a9c96b4078..5e5fdb89c47 100644
 --- a/env/env.c
@@ -2599,10 +2770,10 @@ index 00000000000..fbad49a3629
 +#endif /* __CONFIG_CARBON_AM62L_H */
 diff --git a/include/env/summit/common.env b/include/env/summit/common.env
 new file mode 100644
-index 00000000000..30dd50f9586
+index 00000000000..1f4643eca9e
 --- /dev/null
 +++ b/include/env/summit/common.env
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,62 @@
 +autoload=no
 +autostart=no
 +bootcmd=
@@ -2613,6 +2784,22 @@ index 00000000000..30dd50f9586
 +bootside=a
 +cdc_connect_timeout=15
 +env_fdt_path=/config/environment
++#if defined(CONFIG_CMD_DFU) && defined(CONFIG_DFU_RAM)
++dfu_alt_info_ram=u-boot.img ram CONFIG_SPL_LOAD_FIT_ADDRESS 0x400000
++#endif
++#if defined(CONFIG_CMD_FASTBOOT)
++bootargs=root=/dev/ram0 bootside=${bootside}
++loadimage=fastboot -l ${loadaddr} 0
++#elif defined(CONFIG_CMD_DFU) && defined(CONFIG_DFU_RAM)
++bootargs=root=/dev/ram0 bootside=${bootside}
++loadimage=setenv dfu_alt_info "rescue-fit ram ${loadaddr} 0x10000000"; dfu 0 ram 0
++bootcmd=run loadimage && bootm ${loadaddr}
++#elif defined(CONFIG_SPL_DFU_RAM)
++dfu_alt_info_ram=tispl.bin ram CONFIG_SPL_LOAD_FIT_ADDRESS 0x200000
++#elif defined(CONFIG_CMD_SDP)
++bootargs=root=/dev/ram0 bootside=${bootside}
++loadimage=sdp 0
++#else
 +loadimage=
 +	test -z "${choose_boot}" || run choose_boot;
 +	if test ${bootside} = b; then
@@ -2642,6 +2829,7 @@ index 00000000000..30dd50f9586
 +		echo "Please check your SD card or eMMC";
 +		reset;
 +	fi
++#endif
 +loadregdomain=
 +	test -z "${RegDomain}" ||
 +		setenv bootargs ${bootargs} brcmfmac.regdomain=${RegDomain}

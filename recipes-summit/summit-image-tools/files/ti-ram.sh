@@ -9,6 +9,8 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # matching any device in DFU mode.
 ROM_DFU_DEVICE=0451:6165,0451:6165
 GADGET_DFU_DEVICE=1fa3:0003,1fa3:0003
+# Time for a stage to drop off the bus and the next one to initialize USB.
+STAGE_DELAY=2
 
 die() {
     printf 'ti-ram: %s\n' "$*" >&2
@@ -29,7 +31,6 @@ elif [ -n "${DFU_SERIAL:-}" ]; then
     set -- -S "${DFU_SERIAL}" "$@"
     FASTBOOT_SERIAL="${DFU_SERIAL}"
 fi
-set -- -w "$@"
 
 fb() {
     if [ -n "${FASTBOOT_SERIAL}" ]; then
@@ -43,16 +44,24 @@ fb() {
     die "rescue archive integrity check failed"
 
 printf '%s\n' "Waiting for ROM DFU and downloading tiboot3.bin"
-dfu-util "$@" -d "${ROM_DFU_DEVICE}" -a bootloader \
+dfu-util -w "$@" -d "${ROM_DFU_DEVICE}" -a bootloader \
     -D "${SCRIPT_DIR}/tiboot3.bin" || true
 
-printf '%s\n' "Waiting for R5 SPL DFU and downloading tispl.bin"
-dfu-util "$@" -d "${GADGET_DFU_DEVICE}" -a tispl.bin \
-    -D "${SCRIPT_DIR}/tispl.bin"
-dfu-util "$@" -d "${GADGET_DFU_DEVICE}" -a tispl.bin -e || true
+# tiboot3.bin returns to the ROM (or the R5 SPL, which presents the same DFU
+# identity), which then asks for tispl.bin via the "bootloader" entity.
+printf '%s\n' "Waiting for ROM DFU and downloading tispl.bin"
+sleep "${STAGE_DELAY}"
+dfu-util -w "$@" -d "${ROM_DFU_DEVICE}" -a bootloader \
+    -D "${SCRIPT_DIR}/tispl.bin" || true
+# The R5 SPL stays in its DFU loop until the host detaches, whereas the ROM
+# has already moved on. Do not wait, so this fails fast when the ROM did it.
+dfu-util "$@" -d "${ROM_DFU_DEVICE}" -a bootloader -e || true
 
+# The A53 SPL DFU serves u-boot.img; the detach request makes it start the
+# image it received.
 printf '%s\n' "Waiting for A53 SPL DFU and downloading u-boot.img"
-dfu-util "$@" -d "${GADGET_DFU_DEVICE}" -a u-boot.img \
+sleep "${STAGE_DELAY}"
+dfu-util -w "$@" -d "${GADGET_DFU_DEVICE}" -a u-boot.img \
     -D "${SCRIPT_DIR}/u-boot.img"
 dfu-util "$@" -d "${GADGET_DFU_DEVICE}" -a u-boot.img -e || true
 
