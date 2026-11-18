@@ -1,22 +1,19 @@
+Upstream-Status: Inappropriate [OE-specific]
+
 Makefile: honor CXXFLAGS and LDFLAGS
 
 The aws_kms_pkcs11.so link rule ignores the standard CXXFLAGS and
 LDFLAGS variables, so flags supplied by the build system never reach
 the compiler or linker.
 
-For native builds this drops "-Wl,-rpath,${STAGING_LIBDIR_NATIVE}", so
+For Buildroot host builds this drops "-Wl,-rpath,$(HOST_DIR)/lib", so
 the module is linked without a RUNPATH. When it is dlopen()ed, its
-dependencies (the AWS SDK libraries, libcrypto.so.3, libjson-c.so.5) are
-then resolved from the build machine instead of the native sysroot, and
-loading fails unless LD_LIBRARY_PATH is set.
+dependencies (libcrypto.so.3, libjson-c.so.5) are then resolved from the
+build machine instead of the host directory, and loading fails with
+"version `OPENSSL_3.4.0' not found" unless LD_LIBRARY_PATH is set.
 
 Pass the standard flags to the module build so the build system can set
-compiler flags and the library search path. CPPFLAGS is not passed
-separately because the build system already folds it into CXXFLAGS.
-
-Upstream-Status: Pending
-
-Signed-off-by: Chris Trowbridge <chris.trowbridge@ezurio.com>
+compiler flags and the library search path.
 
 --- a/Makefile
 +++ b/Makefile

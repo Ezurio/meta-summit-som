@@ -1,0 +1,39 @@
+Upstream-Status: Inappropriate [OE-specific]
+
+--- a/aws_kms_pkcs11.cpp
++++ b/aws_kms_pkcs11.cpp
+@@ -476,12 +476,11 @@
+     if (session == NULL) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+-    for (auto it = active_sessions->begin(); it != active_sessions->end(); ) {
+-        if (*it == session) {
+-            active_sessions->erase(it);
+-        } else {
+-            it++;
+-        }
++    if (active_sessions != NULL) {
++        active_sessions->erase(
++            std::remove(active_sessions->begin(), active_sessions->end(), session),
++            active_sessions->end()
++        );
+     }
+     if (session->sign_buffer != NULL) { free(session->sign_buffer); session->sign_buffer = NULL; }
+     free(session);
+@@ -489,12 +488,15 @@
+ }
+ 
+ CK_RV C_CloseAllSessions(CK_SLOT_ID slotID) {
++    if (active_sessions == NULL) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     for (auto it = active_sessions->begin(); it != active_sessions->end(); ) {
+         CkSession *session = *it;
+         if (session->slot_id == slotID) {
+             if (session->sign_buffer != NULL) { free(session->sign_buffer); session->sign_buffer = NULL; }
+             free(session);
+-            active_sessions->erase(it);
++            it = active_sessions->erase(it);
+         } else {
+             it++;
+         }

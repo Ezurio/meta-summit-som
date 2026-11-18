@@ -9,15 +9,15 @@ SRC_URI = "\
     git://github.com/JackOfMostTrades/aws-kms-pkcs11.git;protocol=https;branch=master \
     file://0001-aws_kms_pkcs11-add-config-file-path-env-variable.patch \
     file://0002-aws_kms_pkcs11-fix-support-for-CKM_RSA_PKCS_PSS.patch \
-    file://0003-fix-attempt-using-atexit.patch \
-    file://0004-aws_kms_pkcs11-on-delete-session-if-non-null.patch \
-    file://0005-aws_kms_pkcs11-support-kms_key_arn-in-config.patch \
-    file://0006-Makefile-honor-CC-and-CXX-from-environment.patch \
-    file://0007-Makefile-honor-CXXFLAGS-and-LDFLAGS.patch \
+    file://0003-aws_kms_pkcs11-on-delete-session-if-non-null.patch \
+    file://0004-aws_kms_pkcs11-support-kms_key_arn-in-config.patch \
+    file://0005-Makefile-honor-CC-and-CXX-from-environment.patch \
+    file://0006-Makefile-honor-CXXFLAGS-and-LDFLAGS.patch \
+    file://0007-aws_kms_pkcs11-zero-init-sessions.patch \
     file://aws-kms-pkcs11-openssl.cnf \
     "
 
-SRCREV = "98ee45012319cd1a52781a78e85319230fb12c84"
+SRCREV = "3f017a8afd185f26bf92405efd2f10175c88236a"
 
 DEPENDS += "aws-sdk-cpp openssl json-c p11-kit"
 

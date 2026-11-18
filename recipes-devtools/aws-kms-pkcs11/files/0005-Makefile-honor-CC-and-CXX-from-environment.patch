@@ -9,7 +9,7 @@ used for both host and target builds.
 
 Upstream-Status: Pending
 
-Signed-off-by: Chris Trowbridge <chris.trowbridge@ezurio.com>
+Signed-off-by: Buildroot <buildroot@example.com>
 
 --- a/Makefile
 +++ b/Makefile

@@ -1,8 +1,8 @@
 Upstream-Status: Inappropriate [OE-specific]
 
---- a/aws_kms_pkcs11.cpp	2026-01-26 09:52:58.879158849 -0500
-+++ b/aws_kms_pkcs11.cpp	2026-01-26 09:53:10.792334248 -0500
-@@ -444,6 +444,7 @@
+--- a/aws_kms_pkcs11.cpp
++++ b/aws_kms_pkcs11.cpp
+@@ -524,6 +524,7 @@
      CK_ULONG keySize = 0;
      switch (type) {
      case CKM_RSA_PKCS:
@@ -10,16 +10,28 @@ Upstream-Status: Inappropriate [OE-specific]
          switch(slot.GetKeySpec()) {
          case Aws::KMS::Model::KeySpec::RSA_2048:
              keySize = 2048;
-@@ -490,9 +491,10 @@
+@@ -589,9 +590,9 @@
+         return CKR_ARGUMENTS_BAD;
      }
+ #ifdef AWS_KMS_PKCS11_HAVE_ML_DSA
+-    const CK_ULONG mech_count = 3;
++    const CK_ULONG mech_count = 4;
+ #else
+-    const CK_ULONG mech_count = 2;
++    const CK_ULONG mech_count = 3;
+ #endif
      if (pMechanismList != NULL) {
+         if (*pulCount < mech_count) {
+@@ -599,9 +600,10 @@
+             return CKR_BUFFER_TOO_SMALL;
+         }
          pMechanismList[0] = CKM_RSA_PKCS;
 -        pMechanismList[1] = CKM_ECDSA;
 +        pMechanismList[1] = CKM_RSA_PKCS_PSS;
 +        pMechanismList[2] = CKM_ECDSA;
+ #ifdef AWS_KMS_PKCS11_HAVE_ML_DSA
+-        pMechanismList[2] = CKM_ML_DSA;
++        pMechanismList[3] = CKM_ML_DSA;
+ #endif
      }
--    *pulCount = 2;
-+    *pulCount = 3;
-     return CKR_OK;
- }
- 
+     *pulCount = mech_count;

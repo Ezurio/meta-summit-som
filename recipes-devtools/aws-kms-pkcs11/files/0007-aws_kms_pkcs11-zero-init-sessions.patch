@@ -1,0 +1,20 @@
+aws_kms_pkcs11: zero-initialize new sessions
+
+C_OpenSession allocated the session with malloc() and left
+find_objects_template uninitialized. C_FindObjectsFinal frees it, so a Final
+without a matching Init freed stale heap data, causing intermittent
+"double free or corruption" aborts while signing.
+
+Upstream-Status: Inappropriate [OE-specific]
+
+--- a/aws_kms_pkcs11.cpp
++++ b/aws_kms_pkcs11.cpp
+@@ -462,6 +462,8 @@
+     if (session == NULL) {
+         return CKR_HOST_MEMORY;
+     }
++    // C_FindObjectsFinal frees find_objects_template; it must not be stale heap data.
++    memset(session, 0, sizeof(CkSession));
+     session->sign_buffer = NULL;
+     session->sign_buffer_len = 0;
+     session->sign_buffer_cap = 0;
