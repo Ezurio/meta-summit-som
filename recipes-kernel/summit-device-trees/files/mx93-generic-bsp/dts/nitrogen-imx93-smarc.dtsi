@@ -826,19 +826,19 @@
 		>;
 	};
 
-	pinctrl_reg_usdhc2_vmmc: regusdhc2vmmcgrp {
+	pinctrl_reg_usdhc2_vmmc: reg-usdhc2-vmmcgrp {
 		fsl,pins = <
 			MX93_PAD_SD2_RESET_B__GPIO3_IO07	0x31e
 		>;
 	};
 
-	pinctrl_usdhc2_gpio: usdhc2gpiogrp {
+	pinctrl_usdhc2_gpio: usdhc2-gpiogrp {
 		fsl,pins = <
 			MX93_PAD_SD2_CD_B__GPIO3_IO00		0x31e
 		>;
 	};
 
-	pinctrl_usdhc2_gpio_sleep: usdhc2gpiosleepgrp {
+	pinctrl_usdhc2_gpio_sleep: usdhc2-gpio-sleepgrp {
 		fsl,pins = <
 			MX93_PAD_SD2_CD_B__GPIO3_IO00		0x51e
 		>;
@@ -883,7 +883,7 @@
 		>;
 	};
 
-	pinctrl_usdhc2_sleep: usdhc2sleepgrp {
+	pinctrl_usdhc2_sleep: usdhc2-sleepgrp {
 		fsl,pins = <
 			MX93_PAD_SD2_CLK__GPIO3_IO01            0x51e
 			MX93_PAD_SD2_CMD__GPIO3_IO02		0x51e
@@ -931,7 +931,7 @@
 		>;
 	};
 
-	pinctrl_usdhc3_sleep: usdhc3grpsleep {
+	pinctrl_usdhc3_sleep: usdhc3-sleepgrp {
 		fsl,pins = <
 			MX93_PAD_SD3_CLK__GPIO3_IO20		0x31e
 			MX93_PAD_SD3_CMD__GPIO3_IO21		0x31e
@@ -952,13 +952,13 @@
 		>;
 	};
 
-	pinctrl_tpm5: pinctrl-tpm5grp {
+	pinctrl_tpm5: tpm5grp {
 		fsl,pins = <
 			MX93_PAD_GPIO_IO22__TPM5_CH1     0x02
 		>;
 	};
 
-	pinctrl_tpm6: pinctrl-tpm6grp {
+	pinctrl_tpm6: tpm6grp {
 		fsl,pins = <
 			MX93_PAD_GPIO_IO23__TPM6_CH1	0x02
 		>;

@@ -148,7 +148,7 @@
 };
 
 &scmi_iomuxc {
-	pinctrl_touchscreen_dsi0: pinctrl-touchscreen-dsi0 {
+	pinctrl_touchscreen_dsi0: touchscreen-dsi0grp {
 		fsl,pins = <
 			IMX95_PAD_XSPI1_DATA4__GPIO5_IO_BIT4	0x137e
 			IMX95_PAD_GPIO_IO31__GPIO2_IO_BIT31 	0x37e

@@ -133,7 +133,7 @@
 };
 
 &iomuxc {
-	pinctrl_touchscreen_dsi0: pinctrl-touchscreen-dsi0 {
+	pinctrl_touchscreen_dsi0: touchscreen-dsi0grp {
 		fsl,pins = <
 			MX93_PAD_GPIO_IO03__GPIO2_IO03   0x31e
 		>;

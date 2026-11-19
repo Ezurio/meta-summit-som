@@ -942,20 +942,20 @@
 		>;
 	};
 
-	pinctrl_rv3028: pinctrl-rv3028 {
+	pinctrl_rv3028: rv3028grp {
 		fsl,pins = <
 			IMX95_PAD_CCM_CLKO4__GPIO4_IO_BIT29   0x131e
 		>;
 	};
 
-	pinctrl_pcal6524: pinctrl-pcal6524 {
+	pinctrl_pcal6524: pcal6524grp {
 		fsl,pins = <
 			IMX95_PAD_GPIO_IO34__GPIO5_IO_BIT14		0x31e
 			IMX95_PAD_GPIO_IO35__GPIO5_IO_BIT15		0x131e
 		>;
 	};
 
-	pinctrl_bt_wake: bt-wake {
+	pinctrl_bt_wake: bt-wakegrp {
 		fsl,pins = <
 			IMX95_PAD_XSPI1_DATA3__GPIO5_IO_BIT3		0x131e
 		>;

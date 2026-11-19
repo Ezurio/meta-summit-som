@@ -71,7 +71,7 @@
 };
 
 &iomuxc {
-	pinctrl_cam_csi1: pinctrl-cam-csi1grp {
+	pinctrl_cam_csi1: cam-csi1grp {
 		fsl,pins = <
 			MX8MP_IOMUXC_GPIO1_IO15__GPIO1_IO15	0x140
 		>;

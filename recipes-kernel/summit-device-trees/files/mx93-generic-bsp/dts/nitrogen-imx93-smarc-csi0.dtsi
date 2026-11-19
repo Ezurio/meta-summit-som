@@ -79,7 +79,7 @@
 };
 
 &iomuxc {
-	pinctrl_cam_csi0: pinctrl-cam-csi0 {
+	pinctrl_cam_csi0: cam-csi0grp {
 		fsl,pins = <
 			MX93_PAD_CCM_CLKO1__GPIO3_IO26   0x31e
 			MX93_PAD_GPIO_IO06__GPIO2_IO06   0x31e

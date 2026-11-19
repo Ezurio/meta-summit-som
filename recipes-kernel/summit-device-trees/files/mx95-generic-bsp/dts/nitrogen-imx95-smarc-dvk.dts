@@ -313,37 +313,37 @@
 };
 
 &scmi_iomuxc {
-	pinctrl_can1_stby: pinctrl-can1-stby {
+	pinctrl_can1_stby: can1-stbygrp {
 		fsl,pins = <
 			IMX95_PAD_GPIO_IO22__GPIO2_IO_BIT22   0x31e
 		>;
 	};
 
-	pinctrl_can2_stby: pinctrl-can2-stby {
+	pinctrl_can2_stby: can2-stbygrp {
 		fsl,pins = <
 			IMX95_PAD_XSPI1_DATA0__GPIO5_IO_BIT0   0x31e
 		>;
 	};
 
-	pinctrl_i2c_mux_lcd: pinctrl-i2c-mux-lcd {
+	pinctrl_i2c_mux_lcd: i2c-mux-lcdgrp {
 		fsl,pins = <
 			IMX95_PAD_ENET2_MDIO__GPIO4_IO_BIT15  0x31e
 		>;
 	};
 
-	pinctrl_i2c_mux_gp: pinctrl-i2c-mux-gp {
+	pinctrl_i2c_mux_gp: i2c-mux-gpgrp {
 		fsl,pins = <
 			IMX95_PAD_GPIO_IO30__GPIO2_IO_BIT30   0x31e
 		>;
 	};
 
-	pinctrl_rv3028_carrier: pinctrl-rv3028-carrier {
+	pinctrl_rv3028_carrier: rv3028-carriergrp {
 		fsl,pins = <
 			IMX95_PAD_ENET2_MDC__GPIO4_IO_BIT14   0x131e
 		>;
 	};
 
-	pinctrl_tusb320: pinctrl-tusb320 {
+	pinctrl_tusb320: tusb320grp {
 		fsl,pins = <
 			IMX95_PAD_XSPI1_SS1_B__GPIO5_IO_BIT11   0x131e
 		>;

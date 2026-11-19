@@ -75,7 +75,7 @@
 };
 
 &scmi_iomuxc {
-	pinctrl_backlight_lvds0: pinctrl-backlight-lvds0 {
+	pinctrl_backlight_lvds0: backlight-lvds0grp {
 		fsl,pins = <
 			IMX95_PAD_XSPI1_DATA4__GPIO5_IO_BIT4	0x37e
 		>;

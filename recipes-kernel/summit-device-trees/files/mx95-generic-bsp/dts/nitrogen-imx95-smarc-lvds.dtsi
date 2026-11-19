@@ -49,7 +49,7 @@
 };
 
 &scmi_iomuxc {
-	pinctrl_touchscreen_lvds: pinctrl-touchscreen-lvds {
+	pinctrl_touchscreen_lvds: touchscreen-lvdsgrp {
 		fsl,pins = <
 			IMX95_PAD_XSPI1_DATA6__GPIO5_IO_BIT6	0x137e
 		>;

@@ -585,7 +585,7 @@
 		>;
 	};
 
-	pinctrl_lvds0_backlight: pinctrl-lvds0-backlight-grp {
+	pinctrl_lvds0_backlight: lvds0-backlightgrp {
 		fsl,pins = <
 			MX8MM_IOMUXC_GPIO1_IO01_GPIO1_IO1	0x140
 		>;

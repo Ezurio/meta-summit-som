@@ -170,6 +170,11 @@
 	phy-mode = "rgmii-id";
 	phy-handle = <&ethphy1>;
 
+	/* eqos has no fused MAC (eth_mac2): fec MAC + 1 */
+	nvmem-cells = <&eth_mac1>;
+	nvmem-cell-names = "mac-address";
+	nvmem-mac-offset = <1>;
+
 	status = "okay";
 
 	mdio {
@@ -790,7 +795,7 @@
 
 	pinctrl_usdhc2_gpio: usdhc2gpiogrp {
 		fsl,pins = <
-			MX91_PAD_SD2_CD_B__GPIO3_IO0				0x31e
+			MX91_PAD_SD2_CD_B__GPIO3_IO0		0x31e
 		>;
 	};
 
@@ -908,13 +913,13 @@
 		>;
 	};
 
-	pinctrl_tpm5: pinctrl-tpm5grp {
+	pinctrl_tpm5: tpm5grp {
 		fsl,pins = <
 			MX91_PAD_GPIO_IO22__TPM5_CH1		0x02
 		>;
 	};
 
-	pinctrl_tpm6: pinctrl-tpm6grp {
+	pinctrl_tpm6: tpm6grp {
 		fsl,pins = <
 			MX91_PAD_GPIO_IO23__TPM6_CH1		0x02
 		>;

@@ -46,6 +46,8 @@
 		cc33xx-supply = <&reg_wifi_en>;
 		max-speed = <115200>;
 
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_bt_wake>;
 		host-wakeup-gpios = <&gpio2 8 GPIO_ACTIVE_HIGH>;	/* GPIO_IO08 -> BT_HOST_WAKE */
 	};
 };
