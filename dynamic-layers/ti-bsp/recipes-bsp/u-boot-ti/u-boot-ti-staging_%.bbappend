@@ -3,6 +3,8 @@ FILESEXTRAPATHS:prepend:summitsom := "${THISDIR}/${PN}:${THISDIR}/files:"
 SRC_URI:append:summitsom = " \
     file://0001-carbon-am62l-uboot.patch \
     file://0002-carbon-am62l-ddr-size-from-tfa.patch \
+    file://0003-carbon-am62l-usb-serial-from-eeprom.patch \
+    file://0004-fuse-null-subcommand.patch \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     "
 
