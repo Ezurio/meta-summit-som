@@ -1,0 +1,22 @@
+From: Summit SOM
+Subject: [PATCH] populate-volatile.sh: always create the temporary config file
+
+The temp file is only created by concatenating the volatiles config files
+other than 00_core. When there are none (minimal images such as the rescue
+initramfs), grep, sed and rm then fail on a missing file at boot. Truncate
+or create it instead of removing it.
+
+Upstream-Status: Pending
+
+---
+--- a/populate-volatile.sh
++++ b/populate-volatile.sh
+@@ -250,7 +250,7 @@
+ 	# faster to to concatenate them all together and process them once to
+ 	# avoid the overhead of calling check_requirements repeatedly
+ 	TMP_FILE="${TMPROOT}/tmp_volatile.$$"
+-	rm -f "$TMP_FILE"
++	: > "$TMP_FILE"
+ 
+ 	CFGFILES="$(ls -1 "${CFGDIR}" | grep -v "^${COREDEF}\$" | sort)"
+ 	for file in ${CFGFILES}; do
