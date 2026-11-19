@@ -14,6 +14,7 @@ REQUIRED_DISTRO_FEATURES += "summitsom-rescue-initramfs"
 
 # Required for use as INITRAMFS_IMAGE
 INITRAMFS_FSTYPES = "squashfs-zst"
+INITRAMFS_MAXSIZE ??= "262144"
 IMAGE_FSTYPES = "${INITRAMFS_FSTYPES}"
 IMAGE_NAME_SUFFIX ?= ""
 
