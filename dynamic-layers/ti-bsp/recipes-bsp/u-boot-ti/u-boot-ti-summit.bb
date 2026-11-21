@@ -25,6 +25,10 @@ inherit ${@oe.utils.ifelse( \
     'ti-uboot-key-provider-sign', \
     '')}
 
+SRC_URI:append:summitsom-usb-boot = " \
+    file://uboot-carbon-mfg.cfg \
+"
+
 SRC_URI:append:summitsom-usb-boot:am62lxx = " \
     file://uboot-mfg.cfg \
 "

@@ -5,8 +5,13 @@ SRC_URI:append:summitsom = " \
     file://0002-carbon-am62l-ddr-size-from-tfa.patch \
     file://0003-carbon-am62l-usb-serial-from-eeprom.patch \
     file://0004-fuse-null-subcommand.patch \
+    file://0005-carbon-am62l-sdio-pnp.patch \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     "
+
+SRC_URI:append:summitsom-usb-boot = " \
+    file://uboot-carbon-mfg.cfg \
+"
 
 SRC_URI:append:summitsom-usb-boot:am62lxx = " \
     file://uboot-mfg.cfg \

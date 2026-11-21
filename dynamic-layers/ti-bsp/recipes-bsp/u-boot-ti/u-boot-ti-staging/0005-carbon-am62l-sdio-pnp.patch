@@ -1,0 +1,605 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Fri, 20 Nov 2026 22:40:00 -0500
+Subject: [PATCH] carbon_am62l: detect the on-board SDIO radio (PnP)
+
+Read the SDIO manufacturer/device ID of the on-board radio from U-Boot and
+update the kernel device tree to match: the Wi-Fi port and Bluetooth UART
+are disabled when no radio answers, otherwise only the nodes of the radio
+found are enabled.
+
+The port is brought up in 1-bit legacy mode without UHS, only CMD5, CMD3,
+CMD7 and CMD52 are used to read the ID from the CIS, then the card is reset
+and the port is powered down so that Linux starts from a clean state.
+vmmc-supply (WL_EN) handles the power-up and re-enable delays.
+
+Add mmc_power_up() and export mmc_power_off(), make the AM654 SDHCI bus
+power survive the card detect test override, enable the SDIO port in the
+U-Boot device tree and drop the WL_EN hog, which is now owned by the
+regulator.
+
+---
+ arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi |    7 
+ arch/arm/dts/k3-am62l-carbon-som.dtsi            |    4 
+ board/summit/carbon-am62l/Kconfig                |   10 +
+ board/summit/carbon-am62l/Makefile               |    1 
+ board/summit/common/sdio-pnp.c                   |  320 ++++++++++++++++++++++
+ board/summit/common/sdio-pnp.h                   |   38 +++
+ configs/carbon_am62l_defconfig                   |    1 
+ drivers/mmc/am654_sdhci.c                        |   18 +
+ drivers/mmc/mmc.c                                |   42 +++
+ include/configs/carbon-am62l.h                   |    4 
+ include/mmc.h                                    |    2 
+ 11 files changed, 439 insertions(+), 8 deletions(-)
+
+diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+index 2105d9a..d51aa7e 100644
+--- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
++++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+@@ -87,13 +87,6 @@
+ &exp0 {
+ 	bootph-all;
+ 
+-	wifi_en {
+-		bootph-all;
+-		gpio-hog;
+-		gpios = <0 GPIO_ACTIVE_HIGH>;
+-		output-low;
+-	};
+-
+ 	bt_en {
+ 		bootph-all;
+ 		gpio-hog;
+diff --git a/arch/arm/dts/k3-am62l-carbon-som.dtsi b/arch/arm/dts/k3-am62l-carbon-som.dtsi
+index eb31a63..ad7171c 100644
+--- a/arch/arm/dts/k3-am62l-carbon-som.dtsi
++++ b/arch/arm/dts/k3-am62l-carbon-som.dtsi
+@@ -206,6 +206,9 @@
+ 
+ 		gpios = <&exp0 0 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
++
++		startup-delay-us = <30000>;
++		off-on-delay-us = <100>;
+ 	};
+ 
+ 	wifi_wakeup: wifi-wakeup {
+@@ -527,6 +530,7 @@
+ 
+ &sdhci2 {
+ 	/* WI-FI */
++	status = "okay";
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&mmc2_pins_default>;
+ 
+diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
+index 77cd9a3..a5c95fd 100644
+--- a/board/summit/carbon-am62l/Kconfig
++++ b/board/summit/carbon-am62l/Kconfig
+@@ -14,4 +14,14 @@ config SYS_VENDOR
+ config SYS_CONFIG_NAME
+        default "carbon-am62l"
+ 
++config SUMMIT_SDIO_PNP
++	bool "Read the SDIO manufacturer/device ID of the on-board radio"
++	depends on DM_MMC && DM_REGULATOR
++	select OF_BOARD_SETUP
++	help
++	  Detect the on-board SDIO radio and update the kernel device tree
++	  to match it, or disable the Wi-Fi interfaces if none is found.
++
++	  The fixup runs from ft_board_setup().
++
+ endif
+diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
+index 5785a7a..bba1140 100644
+--- a/board/summit/carbon-am62l/Makefile
++++ b/board/summit/carbon-am62l/Makefile
+@@ -5,3 +5,4 @@
+ 
+ obj-y	+= carbon-am62l.o ../common/k3-common.o
+ obj-$(CONFIG_$(PHASE_)NVMEM) += ../common/eeprom-common.o
++obj-$(CONFIG_$(PHASE_)SUMMIT_SDIO_PNP) += ../common/sdio-pnp.o
+diff --git a/board/summit/common/sdio-pnp.c b/board/summit/common/sdio-pnp.c
+new file mode 100644
+index 0000000..5605356
+--- /dev/null
++++ b/board/summit/common/sdio-pnp.c
+@@ -0,0 +1,320 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Read the SDIO manufacturer/device ID (CISTPL_MANFID) of an on-board radio.
++ *
++ * U-Boot's MMC core has no SDIO support, so the port is brought up in 1-bit
++ * legacy mode and CMD5, CMD3, CMD7 and CMD52 are sent directly.
++ */
++
++#include <config.h>
++#include <dm.h>
++#include <errno.h>
++#include <fdtdec.h>
++#include <fdt_support.h>
++#include <log.h>
++#include <mmc.h>
++#include <linux/delay.h>
++
++#include "sdio-pnp.h"
++
++#define SDIO_CMD_SEND_OP_COND	5
++#define SDIO_CMD_RW_DIRECT	52
++
++#define SDIO_OCR_READY		BIT(31)
++#define SDIO_OCR_NFUNCS_SHIFT	28
++#define SDIO_OCR_NFUNCS_MASK	0x7
++#define SDIO_OCR_VDD_MASK	0x00ffff80
++#define SDIO_RW_WRITE		BIT(31)
++#define SDIO_R5_ERROR_MASK	0xcb00
++#define SDIO_CCCR_ABORT		0x06
++#define SDIO_ABORT_RES		BIT(3)
++#define SDIO_CCCR_CIS_PTR	0x09
++#define SDIO_FBR_CIS_PTR(fn)	((fn) * 0x100 + 0x09)
++#define SDIO_ADDR_MAX		0x1ffff
++
++#define CISTPL_NULL		0x00
++#define CISTPL_MANFID		0x20
++#define CISTPL_END		0xff
++#define CIS_MAX_TUPLES		64
++
++/* The radio is always on MMC device 2 on the nitrogen and carbon boards */
++#define SUMMIT_WIFI_MMC_DEV	2
++
++/* Read one byte from function 0 */
++static int sdio_read_byte(struct mmc *mmc, u32 addr, u8 *val)
++{
++	struct mmc_cmd cmd = {
++		.cmdidx = SDIO_CMD_RW_DIRECT,
++		.cmdarg = (addr & SDIO_ADDR_MAX) << 9,
++		.resp_type = MMC_RSP_R5,
++	};
++	int ret;
++
++	if (addr > SDIO_ADDR_MAX)
++		return -ERANGE;
++
++	ret = mmc_send_cmd(mmc, &cmd, NULL);
++	if (ret) {
++		debug("SDIO: CMD52 addr %05x ret %d\n", addr, ret);
++		return ret;
++	}
++	if (cmd.response[0] & SDIO_R5_ERROR_MASK) {
++		debug("SDIO: CMD52 addr %05x resp %08x\n", addr,
++		      cmd.response[0]);
++		return -EIO;
++	}
++
++	*val = cmd.response[0] & 0xff;
++
++	return 0;
++}
++
++static int sdio_read_cis_manfid(struct mmc *mmc, u32 cis_reg,
++				u16 *vendor, u16 *device)
++{
++	u32 ptr = 0;
++	u8 b[4];
++	int i, j, ret;
++
++	for (i = 0; i < 3; i++) {
++		ret = sdio_read_byte(mmc, cis_reg + i, &b[0]);
++		if (ret)
++			return ret;
++		ptr |= (u32)b[0] << (8 * i);
++	}
++	debug("SDIO: CIS reg %03x -> ptr %06x\n", cis_reg, ptr);
++
++	if (!ptr || ptr > SDIO_ADDR_MAX)
++		return -ENOENT;
++
++	for (i = 0; i < CIS_MAX_TUPLES; i++) {
++		ret = sdio_read_byte(mmc, ptr++, &b[0]);
++		if (ret)
++			return ret;
++		if (b[0] == CISTPL_END)
++			break;
++		if (b[0] == CISTPL_NULL)
++			continue;
++
++		ret = sdio_read_byte(mmc, ptr++, &b[1]);
++		if (ret)
++			return ret;
++		if (b[1] == CISTPL_END)
++			break;
++
++		if (b[0] == CISTPL_MANFID && b[1] >= 4) {
++			for (j = 0; j < 4; j++) {
++				ret = sdio_read_byte(mmc, ptr + j, &b[j]);
++				if (ret)
++					return ret;
++			}
++			*vendor = b[0] | (b[1] << 8);
++			*device = b[2] | (b[3] << 8);
++			return 0;
++		}
++
++		ptr += b[1];
++	}
++
++	return -ENOENT;
++}
++
++/* Reset the SDIO card I/O state machine (CCCR IO_ABORT.RES) and bus (CMD0) */
++static void sdio_reset_card(struct mmc *mmc)
++{
++	struct mmc_cmd cmd = {};
++	u8 abort;
++
++	if (sdio_read_byte(mmc, SDIO_CCCR_ABORT, &abort))
++		abort = SDIO_ABORT_RES;
++	else
++		abort |= SDIO_ABORT_RES;
++
++	cmd.cmdidx = SDIO_CMD_RW_DIRECT;
++	cmd.cmdarg = SDIO_RW_WRITE | (SDIO_CCCR_ABORT << 9) | abort;
++	cmd.resp_type = MMC_RSP_R5;
++	mmc_send_cmd(mmc, &cmd, NULL);
++
++	memset(&cmd, 0, sizeof(cmd));
++	cmd.cmdidx = MMC_CMD_GO_IDLE_STATE;
++	cmd.resp_type = MMC_RSP_NONE;
++	mmc_send_cmd(mmc, &cmd, NULL);
++}
++
++static int sdio_read_id(struct mmc *mmc, u16 *vendor, u16 *device)
++{
++	struct mmc_cmd cmd = {
++		.cmdidx = SDIO_CMD_SEND_OP_COND,
++		.resp_type = MMC_RSP_R4,
++	};
++	u32 ocr;
++	u16 rca = 0;
++	u8 nfuncs;
++	int i, ret;
++
++	ret = mmc_power_up(mmc);
++	if (ret)
++		return ret;
++
++	/* Power-up delay is handled by vmmc-supply startup-delay-us */
++	for (i = 0; i < 3; i++) {
++		ret = mmc_send_cmd(mmc, &cmd, NULL);
++		if (!ret)
++			break;
++	}
++	if (ret)
++		return ret;
++
++	ocr = cmd.response[0] & SDIO_OCR_VDD_MASK;
++	debug("SDIO: CMD5 OCR %08x\n", cmd.response[0]);
++	if (!ocr) {
++		ret = -ENODEV;
++		goto out_reset;
++	}
++
++	/* Select operating voltage without UHS 1.8V switch (low-speed mode) */
++	cmd.cmdarg = ocr;
++	for (i = 0; i < 20; i++) {
++		ret = mmc_send_cmd(mmc, &cmd, NULL);
++		if (ret)
++			goto out_reset;
++		if (cmd.response[0] & SDIO_OCR_READY)
++			break;
++		udelay(1000);
++	}
++	if (i == 20) {
++		ret = -ETIMEDOUT;
++		goto out_reset;
++	}
++
++	nfuncs = (cmd.response[0] >> SDIO_OCR_NFUNCS_SHIFT) &
++		 SDIO_OCR_NFUNCS_MASK;
++
++	/* CMD3: publish RCA and transition from Initialization to Standby */
++	for (i = 0; i < 3; i++) {
++		memset(&cmd, 0, sizeof(cmd));
++		cmd.cmdidx = SD_CMD_SEND_RELATIVE_ADDR;
++		cmd.resp_type = MMC_RSP_R6;
++		ret = mmc_send_cmd(mmc, &cmd, NULL);
++		if (ret)
++			goto out_reset;
++		rca = (cmd.response[0] >> 16) & 0xffff;
++		if (rca)
++			break;
++	}
++	if (!rca) {
++		ret = -EIO;
++		goto out_reset;
++	}
++
++	/* CMD7: select card and transition from Standby to Command state */
++	memset(&cmd, 0, sizeof(cmd));
++	cmd.cmdidx = MMC_CMD_SELECT_CARD;
++	cmd.cmdarg = (u32)rca << 16;
++	cmd.resp_type = MMC_RSP_R1;
++	ret = mmc_send_cmd(mmc, &cmd, NULL);
++	if (ret)
++		goto out_reset;
++
++	ret = sdio_read_cis_manfid(mmc, SDIO_CCCR_CIS_PTR, vendor, device);
++	if (ret == -ENOENT && nfuncs >= 1)
++		ret = sdio_read_cis_manfid(mmc, SDIO_FBR_CIS_PTR(1),
++					   vendor, device);
++
++out_reset:
++	sdio_reset_card(mmc);
++
++	return ret;
++}
++
++int summit_sdio_get_id(int mmc_dev, u16 *vendor, u16 *device)
++{
++	struct mmc *mmc = find_mmc_device(mmc_dev);
++	int ret;
++
++	if (!mmc)
++		return -ENODEV;
++
++	ret = sdio_read_id(mmc, vendor, device);
++
++	/* Power the radio down (drives WL_EN low) so Linux starts from reset */
++	mmc_power_off(mmc);
++	mmc->has_init = 0;
++
++	return ret;
++}
++
++/* Only the TI radios are allowed to be powered off by the kernel */
++static void summit_sdio_set_power_off_card(void *fdt)
++{
++	int off = fdt_path_offset(fdt, CFG_SUMMIT_SDIO_PORT_PATH);
++	int ret;
++
++	if (off < 0)
++		return;
++
++	ret = fdt_setprop(fdt, off, "cap-power-off-card", NULL, 0);
++	if (ret == -FDT_ERR_NOSPACE && !fdt_increase_size(fdt, 64))
++		ret = fdt_setprop(fdt, off, "cap-power-off-card", NULL, 0);
++	if (ret)
++		printf("SDIO: cannot set cap-power-off-card: %s\n",
++		       fdt_strerror(ret));
++}
++
++/*
++ * The Linux device tree has the SDIO port enabled and every radio node
++ * disabled. Probe the port, disable it if no radio answers and otherwise
++ * enable only what matches the radio found.
++ */
++int summit_sdio_ft_setup(void *fdt)
++{
++	u16 vendor, device;
++
++	fdt_increase_size(fdt, 128);
++
++	if (summit_sdio_get_id(SUMMIT_WIFI_MMC_DEV, &vendor, &device)) {
++		printf("SDIO: no radio found, disabling Wi-Fi\n");
++		fdt_status_disabled_by_pathf(fdt, CFG_SUMMIT_SDIO_PORT_PATH);
++		fdt_status_disabled_by_pathf(fdt, CFG_SUMMIT_SDIO_BT_UART_PATH);
++		return 0;
++	}
++	printf("SDIO: radio %04x:%04x\n", vendor, device);
++
++	fdt_status_okay_by_pathf(fdt, CFG_SUMMIT_SDIO_BT_UART_PATH);
++
++	switch (vendor) {
++	case SUMMIT_SDIO_VENDOR_BROADCOM:
++	case SUMMIT_SDIO_VENDOR_CYPRESS:
++		fdt_status_okay_by_pathf(fdt, CFG_SUMMIT_SDIO_PORT_PATH
++					 "/wifi-ifx");
++		fdt_status_okay_by_pathf(fdt, CFG_SUMMIT_SDIO_BT_UART_PATH
++					 "/bluetooth-ifx");
++		break;
++	case SUMMIT_SDIO_VENDOR_MARVELL:
++		/* Bluetooth UART is handled in user space, no kernel node */
++		fdt_status_okay_by_pathf(fdt, "/wifi-wakeup");
++		break;
++	case SUMMIT_SDIO_VENDOR_NXP:
++		fdt_status_okay_by_pathf(fdt, CFG_SUMMIT_SDIO_BT_UART_PATH
++					 "/bluetooth-nxp");
++		fdt_status_okay_by_pathf(fdt, "/wifi-wakeup");
++		break;
++	case SUMMIT_SDIO_VENDOR_TI:
++		fdt_status_okay_by_pathf(fdt, CFG_SUMMIT_SDIO_PORT_PATH
++					 "/bt-ti");
++		fdt_status_okay_by_pathf(fdt, CFG_SUMMIT_SDIO_PORT_PATH
++					 "/wifi-ti");
++		fdt_status_okay_by_pathf(fdt, CFG_SUMMIT_SDIO_BT_UART_PATH
++					 "/bluetooth-ti");
++		summit_sdio_set_power_off_card(fdt);
++		break;
++	}
++
++	return 0;
++}
++
++/* Boards that need their own fixups override this and call the above */
++__weak int ft_board_setup(void *blob, struct bd_info *bd)
++{
++	return summit_sdio_ft_setup(blob);
++}
+diff --git a/board/summit/common/sdio-pnp.h b/board/summit/common/sdio-pnp.h
+new file mode 100644
+index 0000000..cae10e2
+--- /dev/null
++++ b/board/summit/common/sdio-pnp.h
+@@ -0,0 +1,38 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++#ifndef _BOARD_SUMMIT_SDIO_PNP_H
++#define _BOARD_SUMMIT_SDIO_PNP_H
++
++#include <linux/types.h>
++
++#define SUMMIT_SDIO_VENDOR_TI		0x0097
++#define SUMMIT_SDIO_VENDOR_BROADCOM	0x02d0
++#define SUMMIT_SDIO_VENDOR_MARVELL	0x02df
++#define SUMMIT_SDIO_VENDOR_MEDIATEK	0x037a
++#define SUMMIT_SDIO_VENDOR_NXP		0x0471
++#define SUMMIT_SDIO_VENDOR_CYPRESS	0x04b4
++
++/**
++ * summit_sdio_get_id() - read the SDIO manufacturer and device ID
++ * @mmc_dev: MMC device number of the port the radio is connected to
++ * @vendor: returns the SDIO vendor ID
++ * @device: returns the SDIO device ID
++ *
++ * Powers the port, enumerates the SDIO card and reads the ID from its CIS.
++ * The port is powered down again before returning.
++ *
++ * Return: 0 on success, -errno if no ID could be read
++ */
++int summit_sdio_get_id(int mmc_dev, u16 *vendor, u16 *device);
++
++/**
++ * summit_sdio_ft_setup() - update the kernel device tree for the radio found
++ * @fdt: kernel device tree
++ *
++ * Called from ft_board_setup(). Boards with their own ft_board_setup() must
++ * call this from it.
++ *
++ * Return: 0 on success, -errno on failure
++ */
++int summit_sdio_ft_setup(void *fdt);
++
++#endif /* _BOARD_SUMMIT_SDIO_PNP_H */
+diff --git a/configs/carbon_am62l_defconfig b/configs/carbon_am62l_defconfig
+index 044ee3d..b791091 100644
+--- a/configs/carbon_am62l_defconfig
++++ b/configs/carbon_am62l_defconfig
+@@ -16,6 +16,7 @@ CONFIG_DM_GPIO=y
+ CONFIG_DEFAULT_DEVICE_TREE="k3-am62l-carbon-minimal"
+ CONFIG_OF_LIBFDT_OVERLAY=y
+ CONFIG_DM_RESET=y
++CONFIG_SUMMIT_SDIO_PNP=y
+ CONFIG_SPL_MMC=y
+ CONFIG_SPL_SERIAL=y
+ CONFIG_SPL_STACK_R_ADDR=0x85000000
+diff --git a/drivers/mmc/am654_sdhci.c b/drivers/mmc/am654_sdhci.c
+index 5af15ab..d88988e 100644
+--- a/drivers/mmc/am654_sdhci.c
++++ b/drivers/mmc/am654_sdhci.c
+@@ -440,9 +440,27 @@ static int am654_sdhci_deferred_probe(struct sdhci_host *host)
+ 
+ 	if (plat->quirks & SDHCI_AM654_QUIRK_FORCE_CDTEST) {
+ 		u8 hostctrlreg = sdhci_readb(host, SDHCI_HOST_CONTROL);
++		u8 pwr;
+ 
+ 		hostctrlreg |= SDHCI_CTRL_CD_TEST_INS | SDHCI_CTRL_CD_TEST;
+ 		sdhci_writeb(host, hostctrlreg, SDHCI_HOST_CONTROL);
++
++		/*
++		 * The bus power written by sdhci_init() is dropped while no
++		 * card is "inserted" (CD_TEST is only set above). Write it
++		 * again; the controller applies it after the card detect
++		 * debounce (Linux allows 1.5 s in sdhci_am654_write_b(), 1 ms
++		 * is enough on the hardware tested).
++		 */
++		pwr = sdhci_readb(host, SDHCI_POWER_CONTROL);
++		if (pwr && !(pwr & SDHCI_POWER_ON)) {
++			sdhci_writeb(host, pwr | SDHCI_POWER_ON,
++				     SDHCI_POWER_CONTROL);
++			udelay(1000);
++			if (!(sdhci_readb(host, SDHCI_POWER_CONTROL) &
++			      SDHCI_POWER_ON))
++				dev_err(dev, "Power on failed\n");
++		}
+ 	}
+ 
+ 	return ret;
+diff --git a/drivers/mmc/mmc.c b/drivers/mmc/mmc.c
+index bf82c51..8a6adab 100644
+--- a/drivers/mmc/mmc.c
++++ b/drivers/mmc/mmc.c
+@@ -2893,10 +2893,13 @@ static int mmc_power_on(struct mmc *mmc)
+ 	return 0;
+ }
+ 
+-static int mmc_power_off(struct mmc *mmc)
++int mmc_power_off(struct mmc *mmc)
+ {
+ 	mmc_set_clock(mmc, 0, MMC_CLK_DISABLE);
+ #if CONFIG_IS_ENABLED(DM_MMC) && CONFIG_IS_ENABLED(DM_REGULATOR)
++	if (!mmc->vmmc_supply && !mmc->vqmmc_supply)
++		mmc_power_init(mmc);
++
+ 	if (mmc->vmmc_supply) {
+ 		int ret = regulator_set_enable_if_allowed(mmc->vmmc_supply,
+ 							  false);
+@@ -2940,6 +2943,43 @@ static int mmc_power_cycle(struct mmc *mmc)
+ 	return mmc_power_on(mmc);
+ }
+ 
++int mmc_power_up(struct mmc *mmc)
++{
++	int err;
++
++	mmc->host_caps = MMC_CAP(MMC_LEGACY) | MMC_MODE_1BIT;
++
++#if CONFIG_IS_ENABLED(DM_MMC)
++	err = mmc_deferred_probe(mmc);
++	if (err)
++		return err;
++#endif
++
++	err = mmc_power_init(mmc);
++	if (err)
++		return err;
++
++	err = mmc_power_cycle(mmc);
++	if (err)
++		err = mmc_power_on(mmc);
++	if (err)
++		return err;
++
++#if CONFIG_IS_ENABLED(DM_MMC)
++	err = mmc_reinit(mmc);
++#else
++	err = mmc->cfg->ops->init(mmc);
++#endif
++	if (err)
++		return err;
++
++	mmc->ddr_mode = 0;
++	mmc_set_initial_state(mmc);
++	mmc_send_init_stream(mmc);
++
++	return mmc_go_idle(mmc);
++}
++
+ int mmc_get_op_cond(struct mmc *mmc, bool quiet)
+ {
+ 	bool uhs_en = supports_uhs(mmc->cfg->host_caps);
+diff --git a/include/configs/carbon-am62l.h b/include/configs/carbon-am62l.h
+index fbad49a..fa0b48a 100644
+--- a/include/configs/carbon-am62l.h
++++ b/include/configs/carbon-am62l.h
+@@ -30,4 +30,8 @@
+ 	"bootside:sw,rescueside:sw,fips:dw,fips_wifi:dw,version:sw,conf:sw,RegDomain:sw"
+ #endif
+ 
++/* Kernel device tree paths used by board/summit/common/sdio-pnp.c */
++#define CFG_SUMMIT_SDIO_PORT_PATH	"/bus@f0000/mmc@fa20000"
++#define CFG_SUMMIT_SDIO_BT_UART_PATH	"/bus@f0000/serial@2810000"
++
+ #endif /* __CONFIG_CARBON_AM62L_H */
+diff --git a/include/mmc.h b/include/mmc.h
+index 51d3f2f..711d97b 100644
+--- a/include/mmc.h
++++ b/include/mmc.h
+@@ -961,6 +961,8 @@ int mmc_set_bkops_enable(struct mmc *mmc, bool autobkops, bool enable);
+  * Return: 0 on success, <0 on error.
+  */
+ int mmc_get_op_cond(struct mmc *mmc, bool quiet);
++int mmc_power_up(struct mmc *mmc);
++int mmc_power_off(struct mmc *mmc);
+ 
+ /**
+  * Start device initialization and return immediately; it does not block on
