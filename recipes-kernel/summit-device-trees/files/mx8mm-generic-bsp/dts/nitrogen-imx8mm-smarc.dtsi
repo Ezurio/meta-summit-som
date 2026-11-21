@@ -22,6 +22,12 @@
 		stdout-path = "serial1:115200n8";
 	};
 
+	/* Bank 0 up to 3GB, bank 1 the rest above 4GB. Sizes are filled in by SPL */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0 0>, <0x1 0x00000000 0 0>;
+	};
+
 	reserved-memory {
 		#address-cells = <2>;
 		#size-cells = <2>;
@@ -128,6 +134,8 @@
 		pinctrl-0 = <&pinctrl_reg_wifi_en>;
 		gpio = <&gpio4 21 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
+		startup-delay-us = <30000>;
+		off-on-delay-us = <100>;
 	};
 
 	vcc_lvds0: regulator-vcc-lvds0 {
@@ -855,6 +863,11 @@
 		>;
 	};
 
+	pinctrl_bt_en: bt-engrp {
+		fsl,pins = <
+			MX8MM_IOMUXC_GPIO1_IO05_GPIO1_IO5	0x100
+		>;
+	};
 };
 
 &pgc_gpu {
@@ -942,6 +955,42 @@
 	assigned-clock-parents = <&clk IMX8MM_SYS_PLL1_80M>;
 
 	uart-has-rtscts;
+
+	status = "okay";
+
+	bt_ifx: bluetooth-ifx {
+		compatible = "infineon,cyw55572-bt";
+		vbat-supply = <&reg_slow_clock>;
+		vddio-supply = <&reg_vdd_1v8>;
+		brcm,requires-autobaud-mode;
+		max-speed = <3000000>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_bt_en>;
+		shutdown-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+
+		status = "disabled";
+	};
+
+	bt_nxp: bluetooth-nxp {
+		compatible = "nxp,88w8987-bt";
+		fw-init-baudrate = <3000000>;
+		vcc-supply = <&reg_vdd_3v3>;
+
+		status = "disabled";
+	};
+
+	bt_ti: bluetooth-ti {
+		compatible = "ti,cc33xx-bt";
+		cc33xx-supply = <&reg_wifi_en>;
+		max-speed = <115200>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_bt_wake>;
+		host-wakeup-gpios = <&gpio3 14 GPIO_ACTIVE_HIGH>;
+
+		status = "disabled";
+	};
 };
 
 &uart4 {
@@ -1000,6 +1049,34 @@
 	bus-width = <4>;
 	non-removable;
 	keep-power-in-suspend;
+
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/* Disabled by U-Boot when no radio is detected */
+	status = "okay";
+
+	bt-ti@1 {
+		reg = <1>;
+		compatible = "ti,cc33xxbt";
+		status = "disabled";
+	};
+
+	wifi-ti@2 {
+		reg = <2>;
+		compatible = "ti,cc33xx";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_wifi_wake>;
+
+		status = "disabled";
+	};
+
+	wifi-ifx@1 {
+		reg = <1>;
+		compatible = "brcm,bcm4329-fmac";
+		status = "disabled";
+	};
 };
 
 &mipi_dsi {

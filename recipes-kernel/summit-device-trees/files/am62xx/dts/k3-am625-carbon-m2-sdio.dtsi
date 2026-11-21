@@ -37,7 +37,7 @@
 		gpios = <&exp1 4 GPIO_ACTIVE_HIGH>;   /* M2_WDISABLE1# */
 		enable-active-high;
 
-		startup-delay-us = <250000>;
+		startup-delay-us = <30000>;
 		off-on-delay-us = <100>;
 	};
 

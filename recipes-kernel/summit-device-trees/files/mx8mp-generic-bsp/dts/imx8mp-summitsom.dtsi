@@ -78,8 +78,8 @@
 		gpios = <&gpio2 10 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 
-		startup-delay-us = <1000>;
-		off-on-delay-us = <100000>;
+		startup-delay-us = <30000>;
+		off-on-delay-us = <100>;
 	};
 
 	radio_wake {

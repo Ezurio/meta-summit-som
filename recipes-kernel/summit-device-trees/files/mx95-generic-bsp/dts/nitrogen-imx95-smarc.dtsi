@@ -51,6 +51,7 @@
 	};
 
 	memory@80000000 {
+		device_type = "memory";
 		reg = <0x0 0x80000000 0 0x80000000>;
 	};
 
@@ -145,6 +146,8 @@
 
 		gpio = <&pcal6524 12 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
+		startup-delay-us = <30000>;
+		off-on-delay-us = <100>;
 	};
 
 	reg_usb_otg_vbus: regulator-usb-otg-vbus {
@@ -423,6 +426,39 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_uart6>;
 	uart-has-rtscts;
+
+	status = "okay";
+
+	bt_ifx: bluetooth-ifx {
+		compatible = "infineon,cyw55572-bt";
+		vbat-supply = <&reg_slow_clock>;
+		vddio-supply = <&reg_vdd_1v8>;
+		brcm,requires-autobaud-mode;
+		max-speed = <3000000>;
+		shutdown-gpios = <&pcal6524 2 GPIO_ACTIVE_HIGH>;
+
+		status = "disabled";
+	};
+
+	bt_nxp: bluetooth-nxp {
+		compatible = "nxp,88w8987-bt";
+		fw-init-baudrate = <3000000>;
+		vcc-supply = <&reg_vdd_3v3>;
+
+		status = "disabled";
+	};
+
+	bt_ti: bluetooth-ti {
+		compatible = "ti,cc33xx-bt";
+		cc33xx-supply = <&reg_wifi_en>;
+		max-speed = <115200>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_bt_wake>;
+		host-wakeup-gpios = <&gpio5 3 GPIO_ACTIVE_HIGH>;
+
+		status = "disabled";
+	};
 };
 
 &lpuart7 { /* SER0 */
@@ -628,6 +664,30 @@
 	bus-width = <4>;
 	non-removable;
 	keep-power-in-suspend;
+
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/* Disabled by U-Boot when no radio is detected */
+	status = "okay";
+
+	bt-ti@1 {
+		reg = <1>;
+		compatible = "ti,cc33xxbt";
+		status = "disabled";
+	};
+
+	wifi-ti@2 {
+		reg = <2>;
+		compatible = "ti,cc33xx";
+		status = "disabled";
+	};
+
+	wifi-ifx@1 {
+		reg = <1>;
+		compatible = "brcm,bcm4329-fmac";
+		status = "disabled";
+	};
 };
 
 &mali {

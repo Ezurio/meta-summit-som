@@ -242,7 +242,7 @@
 		gpios = <&main_gpio0 20 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 
-		startup-delay-us = <250000>;
+		startup-delay-us = <30000>;
 		off-on-delay-us = <100>;
 	};
 
@@ -931,9 +931,21 @@
 		>;
 	};
 
+	main_wifi_wake_ti_pins_default: main-wifi-wake-ti-default-pins {
+		pinctrl-single,pins = <
+			AM62X_IOPAD(0x040, PIN_INPUT_PULLDOWN, 7) /* SDIO_WAKE# (N23) GPMC0_AD1.GPIO0_16 */
+		>;
+	};
+
 	main_bt_wake_pins_default: main-bt-wake-default-pins {
 		pinctrl-single,pins = <
 			AM62X_IOPAD(0x0ac, PIN_INPUT_PULLUP, 7) /* BT_HOST_WAKE (L21) GPMC0_CSn1.GPIO0_42 */
+		>;
+	};
+
+	main_bt_wake_ti_pins_default: main-bt-wake-ti-default-pins {
+		pinctrl-single,pins = <
+			AM62X_IOPAD(0x0ac, PIN_INPUT_PULLDOWN, 7) /* BT_HOST_WAKE (L21) GPMC0_CSn1.GPIO0_42 */
 		>;
 	};
 
@@ -1105,10 +1117,43 @@
 /* On-module Bluetooth */
 &main_uart1 {
 	/* BT (Also used by TIFS firmware) */
-	status = "reserved";
+	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&main_uart1_pins_default>;
 	uart-has-rtscts;
+
+	bt_ifx: bluetooth-ifx {
+		compatible = "infineon,cyw55572-bt";
+		vbat-supply = <&reg_slow_clock>;
+		vddio-supply = <&reg_1v8>;
+		brcm,requires-autobaud-mode;
+		max-speed = <3000000>;
+		shutdown-gpios = <&main_gpio0 21 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&main_bt_en_pins_default>;
+
+		status = "disabled";
+	};
+
+	bt_nxp: bluetooth-nxp {
+		compatible = "nxp,88w8987-bt";
+		fw-init-baudrate = <3000000>;
+		vcc-supply = <&reg_3v3>;
+
+		status = "disabled";
+	};
+
+	bt_ti: bluetooth-ti {
+		compatible = "ti,cc33xx-bt";
+		cc33xx-supply = <&reg_wifi_en>;
+		max-speed = <115200>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&main_bt_wake_ti_pins_default>;
+		host-wakeup-gpios = <&main_gpio0 42 GPIO_ACTIVE_HIGH>;
+
+		status = "disabled";
+	};
 };
 
 &main_uart4 {
@@ -1339,6 +1384,40 @@
 	ti,fails-without-test-cd;
 	ti,driver-strength-ohm = <50>;
 	keep-power-in-suspend;
+
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/* Disabled by U-Boot when no radio is detected */
+	status = "okay";
+
+	bt-ti@1 {
+		reg = <1>;
+		compatible = "ti,cc33xxbt";
+		status = "disabled";
+	};
+
+	wifi-ti@2 {
+		reg = <2>;
+		compatible = "ti,cc33xx";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&main_wifi_wake_ti_pins_default>;
+
+		status = "disabled";
+	};
+
+	wifi-ifx@1 {
+		reg = <1>;
+		compatible = "brcm,bcm4329-fmac";
+		status = "disabled";
+	};
+
+	wifi-mvl {
+		compatible = "marvell,sd8997";
+		fwtype = "sdio-uart";
+		status = "disabled";
+	};
 };
 
 &wkup_uart0 {
