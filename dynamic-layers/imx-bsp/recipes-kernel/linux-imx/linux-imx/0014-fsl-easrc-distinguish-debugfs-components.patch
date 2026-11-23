@@ -1,4 +1,6 @@
-ASoC: fsl: Distinguish EASRC debugfs components
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] ASoC: fsl: Distinguish EASRC debugfs components
 
 Avoid a debugfs name collision when the EASRC registers both its DAI
 component and the shared ASRC PCM component on the same device.

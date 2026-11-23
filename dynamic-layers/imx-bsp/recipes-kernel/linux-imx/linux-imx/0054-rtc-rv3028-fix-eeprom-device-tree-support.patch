@@ -1,4 +1,6 @@
-rtc: rv3028: use the device tree eeprom child node for the eeprom nvmem
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] rtc: rv3028: use the device tree eeprom child node for the eeprom nvmem
 
 Set the of_node of the EEPROM nvmem device to the child node compatible
 with "microcrystal,rv3028-eeprom", so nvmem cells described under that

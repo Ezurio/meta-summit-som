@@ -1,4 +1,6 @@
-ASoC: fsl_easrc: use dev_err_probe() for the mem clock
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] ASoC: fsl_easrc: use dev_err_probe() for the mem clock
 
 Use dev_err_probe() when the mem clock cannot be obtained so that a
 probe deferral is not logged as an error.

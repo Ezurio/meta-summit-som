@@ -1,3 +1,14 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] ASoC: simple-card: set up headset jack for TS3A227E aux device
+
+When an aux device compatible with "ti,ts3a227e" is listed in aux-devs,
+register an init callback for it that creates a "Headphone Jack" with
+the headset and button types, forces the Mic Bias pin on and attaches
+the jack to the TS3A227E component, so headset detection and button
+events work with simple-audio-card.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

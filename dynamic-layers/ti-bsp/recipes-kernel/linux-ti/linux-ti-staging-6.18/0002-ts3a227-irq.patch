@@ -1,3 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] ASoC: ts3a227e: take the interrupt trigger from the device tree
+
+Don't force IRQF_TRIGGER_LOW when requesting the interrupt, request it
+with IRQF_ONESHOT only so the trigger type comes from the device tree.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

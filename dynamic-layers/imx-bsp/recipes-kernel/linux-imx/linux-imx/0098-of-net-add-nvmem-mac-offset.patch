@@ -1,4 +1,6 @@
-of: net: add nvmem-mac-offset to derive MAC from nvmem cell
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] of: net: add nvmem-mac-offset to derive MAC from nvmem cell
 
 Allow a device node to specify "nvmem-mac-offset" so that several
 interfaces can share one MAC base address stored in an nvmem cell, each

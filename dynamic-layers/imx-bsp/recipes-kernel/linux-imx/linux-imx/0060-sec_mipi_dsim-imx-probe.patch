@@ -1,4 +1,6 @@
-drm/imx: sec_mipi_dsim: use dev_err_probe() for bind failures
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] drm/imx: sec_mipi_dsim: use dev_err_probe() for bind failures
 
 Use dev_err_probe() when attaching the bridge or binding the sec dsim
 bridge fails, so a probe deferral is not logged as an error.

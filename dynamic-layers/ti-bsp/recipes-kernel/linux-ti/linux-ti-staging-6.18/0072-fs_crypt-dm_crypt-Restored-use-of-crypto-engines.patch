@@ -7,6 +7,8 @@ armv7 CPUs do not have crypto hardware and require use of external
 crypto engines to be reasonable for crypto operations
 
 PROD-62700
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 ---
  drivers/md/dm-crypt.c       | 10 +++++-----
  fs/crypto/fscrypt_private.h |  5 ++++-

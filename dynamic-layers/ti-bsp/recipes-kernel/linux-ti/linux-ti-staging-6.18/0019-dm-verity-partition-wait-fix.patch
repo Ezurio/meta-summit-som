@@ -1,3 +1,14 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] dm: init: wait for driver probing to finish before using waitfor devices
+
+dm-init waits for the devices listed in dm-mod.waitfor= to appear, but
+a device can be found before the drivers that back it have finished
+probing. Keep waiting until driver probing is complete as well, so the
+dm-verity (or other) target is not created against a device that is not
+fully set up yet.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

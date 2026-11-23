@@ -1,4 +1,6 @@
-ASoC: fsl-asoc-card, wm8960: support TS3A227E headset detection
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] ASoC: fsl-asoc-card, wm8960: support TS3A227E headset detection
 
 Add an optional "audio-headset" phandle to fsl-asoc-card that points to
 a TS3A227E headset detection chip. When present, it is registered as an

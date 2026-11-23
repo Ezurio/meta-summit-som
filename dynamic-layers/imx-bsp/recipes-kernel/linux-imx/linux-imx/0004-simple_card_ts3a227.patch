@@ -1,4 +1,6 @@
-ASoC: simple-card: set up headset jack for TS3A227E aux device
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] ASoC: simple-card: set up headset jack for TS3A227E aux device
 
 When an aux device compatible with "ti,ts3a227e" is listed in aux-devs,
 register an init callback for it that creates a "Headphone Jack" with

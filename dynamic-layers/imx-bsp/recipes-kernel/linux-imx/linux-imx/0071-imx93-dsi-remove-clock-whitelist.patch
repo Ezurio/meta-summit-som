@@ -1,4 +1,6 @@
-drm/imx: dw_mipi_dsi: remove the pixel clock whitelist
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] drm/imx: dw_mipi_dsi: remove the pixel clock whitelist
 
 Drop the hard-coded list of valid mode clocks so display modes are no
 longer rejected just because their pixel clock is not in the list. Mode

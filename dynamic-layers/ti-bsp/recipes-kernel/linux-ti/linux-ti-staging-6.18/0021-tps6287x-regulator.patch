@@ -1,3 +1,12 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] regulator: tps6287x: add support for TPS62874/5/6/7
+
+Add the TPS62874 family, which has different voltage ranges and ramp
+table than the TPS62870 family. Select the regulator description with
+i2c_get_match_data() and add the new compatibles and I2C ids.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

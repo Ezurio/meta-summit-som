@@ -8,7 +8,7 @@ privately links the shared LT96xx implementation, so no shared module
 lifecycle or exported shared symbols are required.
 
 Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
-
+---
  Documentation/ABI/testing/sysfs-lontium-firmware   |   10 +
  .../bindings/display/bridge/lontium,lt2611uxd.yaml |  147 +++
  .../bindings/display/bridge/lontium,lt9611.yaml    |   25 +

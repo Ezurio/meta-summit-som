@@ -1,3 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] net: ti: davinci_mdio: add missing SoC families
+
+Add J784S4, AM62AX, AM62PX, J722S and AM62LX to the SoC list that
+selects the am65 MDIO data.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

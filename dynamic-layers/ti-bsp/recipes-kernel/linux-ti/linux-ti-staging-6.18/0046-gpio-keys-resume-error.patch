@@ -1,3 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] Input: gpio_keys: ignore -EBUSY from the GPIO read on resume
+
+Don't fail the resume when reading the key GPIO returns -EBUSY, skip
+the key instead.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

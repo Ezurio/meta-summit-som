@@ -1,4 +1,6 @@
-media: nxp: dwc-mipi-csi2: don't require clock lane stop state for continuous clock sensors
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] media: nxp: dwc-mipi-csi2: don't require clock lane stop state for continuous clock sensors
 
 dwc_csi_wait_for_phy_stopstate() unconditionally waits for the clock
 lane to reach stop state along with the data lanes, causing stream

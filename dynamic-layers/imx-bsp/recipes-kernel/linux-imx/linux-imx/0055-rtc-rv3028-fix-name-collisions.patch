@@ -1,4 +1,6 @@
-rtc: rv3028: avoid name collisions with multiple devices
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] rtc: rv3028: avoid name collisions with multiple devices
 
 Make the clkout clock name and the nvmem and eeprom ids unique by
 including the RTC id, so more than one RV3028 can be registered without

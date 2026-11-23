@@ -1,4 +1,6 @@
-mxc: gpu-viv: treat the OpenVG AXI clock as optional
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] mxc: gpu-viv: treat the OpenVG AXI clock as optional
 
 Not all SoCs have an OpenVG core and clock. Use clk_get_optional() for
 "openvg_axi_clk" so a missing clock does not produce an error.

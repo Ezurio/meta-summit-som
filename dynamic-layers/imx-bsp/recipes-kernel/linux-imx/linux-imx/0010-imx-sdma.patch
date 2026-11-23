@@ -1,4 +1,6 @@
-dmaengine: imx-sdma: don't load channel context without buffer descriptor
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] dmaengine: imx-sdma: don't load channel context without buffer descriptor
 
 sdma_load_context() uses the channel 0 buffer descriptor (bd0) to
 transfer the context to the SDMA engine. Return -EBUSY instead of

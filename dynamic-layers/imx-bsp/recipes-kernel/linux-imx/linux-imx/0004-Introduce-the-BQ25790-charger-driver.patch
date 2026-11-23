@@ -1,4 +1,5 @@
-dt-bindings: power: Add the bq25790 dt bindings
+From: Ricardo Rivera-Matos <r-rivera-matos@ti.com>
+Subject: [PATCH] dt-bindings: power: Add the bq25790 dt bindings
 
 Add the bindings for the bq25790.
 

@@ -1,4 +1,6 @@
-media: nxp: dwc-mipi-csi2: Added support for device tree linking 
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] media: nxp: dwc-mipi-csi2: Added support for device tree linking 
 
 Current implementation of DWC MIPI CSI-2 receiver driver support only
 camera links created from userspace, this patch adds support for device tree

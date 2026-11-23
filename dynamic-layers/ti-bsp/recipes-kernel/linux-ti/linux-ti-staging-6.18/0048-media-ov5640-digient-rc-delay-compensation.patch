@@ -1,3 +1,14 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] media: ov5640: lengthen power cycle delays for RC delay compensation
+
+The Digient camera module implements delays on camera enable using an
+RC circuit, which stretches the power-up timing seen by the sensor.
+Without compensating for these delays in software, the sensor startup
+sequence timing cannot be met. Increase the camera power cycle delays
+t2 (5-10 ms to 15-20 ms) and t3 (1-2 ms to 11-12 ms) to compensate.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

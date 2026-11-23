@@ -1,4 +1,6 @@
-drm/bridge: lvds-codec: add min/max pixel clock limits
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] drm/bridge: lvds-codec: add min/max pixel clock limits
 
 Read optional "min-frequency" and "max-frequency" properties (in Hz)
 from the device tree and implement .mode_valid() to reject display

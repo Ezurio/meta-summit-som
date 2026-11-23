@@ -1,4 +1,6 @@
-ASoC: fsl_aud2htx: use dev_err_probe() in probe
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] ASoC: fsl_aud2htx: use dev_err_probe() in probe
 
 Use dev_err_probe() for the probe error paths so that -EPROBE_DEFER is
 not reported as an error and the deferral reason is recorded.

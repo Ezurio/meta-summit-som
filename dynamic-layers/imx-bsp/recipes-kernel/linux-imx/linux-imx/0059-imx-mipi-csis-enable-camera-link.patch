@@ -1,4 +1,6 @@
-media: nxp: imx-mipi-csis: Added support for device tree linking
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] media: nxp: imx-mipi-csis: Added support for device tree linking
 
 Create the links to the sensor from the device tree (fwnode) graph as
 enabled and immutable when the sensor subdev is bound, and record the

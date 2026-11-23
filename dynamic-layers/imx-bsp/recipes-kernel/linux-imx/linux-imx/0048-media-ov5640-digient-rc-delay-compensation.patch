@@ -1,4 +1,6 @@
-media: ov5640: lengthen power cycle delays for RC delay compensation
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] media: ov5640: lengthen power cycle delays for RC delay compensation
 
 The Digient camera module implements delays on camera enable using an
 RC circuit, which stretches the power-up timing seen by the sensor.

@@ -1,4 +1,6 @@
-rtc: rv3028: skip the EEPROM update if the value is unchanged
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] rtc: rv3028: skip the EEPROM update if the value is unchanged
 
 Read the configuration register first in rv3028_update_cfg() and return
 early when the masked value already matches, avoiding a needless

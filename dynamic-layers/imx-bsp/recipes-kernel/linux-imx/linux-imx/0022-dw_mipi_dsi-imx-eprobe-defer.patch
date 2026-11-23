@@ -1,4 +1,6 @@
-drm/imx: dw_mipi_dsi: don't report probe deferral as an error
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Mon, 23 Nov 2026 16:30:00 -0500
+Subject: [PATCH] drm/imx: dw_mipi_dsi: don't report probe deferral as an error
 
 Skip the error message in bind and probe when drm_bridge_attach() or
 component_add() fail with -EPROBE_DEFER, since the probe is simply
