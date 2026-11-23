@@ -1,4 +1,3 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 Date: Wed, 15 Jul 2026 00:00:00 +0000
 Subject: [PATCH] media: imx8-mipi-csi2-sam: fix s_power NULL pointer

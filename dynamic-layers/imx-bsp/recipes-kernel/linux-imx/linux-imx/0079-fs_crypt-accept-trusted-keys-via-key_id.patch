@@ -1,4 +1,3 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 Date: Sun, 2 Aug 2026 00:00:00 -0400
 Subject: [PATCH] fs_crypt: accept trusted keys via key_id

@@ -1,4 +1,3 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Boris Krasnovskiy <boris.krasnov@summit-som.com>
 Date: Mon, 31 Aug 2026 00:00:00 +0000
 Subject: [PATCH] net: ti: keep CPSW ALE in the NUSS module
