@@ -21,6 +21,8 @@ FSCRYPT_MAX_RAW_KEY_SIZE) rather than the secret buffer's storage
 size, which is sized for the larger of raw or hardware-wrapped keys.
 
 PROD-62700
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 ---
  fs/crypto/keyring.c | 28 ++++++++++++++++++++++++++++
  1 file changed, 28 insertions(+)

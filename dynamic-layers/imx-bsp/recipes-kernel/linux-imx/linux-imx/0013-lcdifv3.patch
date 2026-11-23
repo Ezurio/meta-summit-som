@@ -1,3 +1,10 @@
+drm/imx: lcdifv3: select DRM_DISPLAY_HELPER and use dev_err_probe()
+
+Select DRM_DISPLAY_HELPER, which the i.MX LCDIFV3 DRM driver depends
+on, and use dev_err_probe() for the irq and pixel clock lookups so a
+probe deferral is not logged as an error.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

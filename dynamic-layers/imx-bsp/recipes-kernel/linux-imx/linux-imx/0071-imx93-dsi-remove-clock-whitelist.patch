@@ -1,3 +1,10 @@
+drm/imx: dw_mipi_dsi: remove the pixel clock whitelist
+
+Drop the hard-coded list of valid mode clocks so display modes are no
+longer rejected just because their pixel clock is not in the list. Mode
+validation still goes through the DSI PHY validation helper.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate NXP proprietary driver
 

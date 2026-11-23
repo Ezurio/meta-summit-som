@@ -16,6 +16,8 @@ leaves the deserializer in an uninitialized/unlocked state.
 Move the PLL lock wait (Step 6) and soft reset (Step 7) to atomic_enable(),
 where the host DSI clock is active.
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
 Upstream-Status: Pending
 ---
 diff --git a/drivers/gpu/drm/bridge/ti-sn65dsi83.c b/drivers/gpu/drm/bridge/ti-sn65dsi83.c

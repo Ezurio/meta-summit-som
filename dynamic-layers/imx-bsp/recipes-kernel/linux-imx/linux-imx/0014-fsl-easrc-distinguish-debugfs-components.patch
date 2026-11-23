@@ -6,6 +6,8 @@ component and the shared ASRC PCM component on the same device.
 Both components otherwise inherit the platform device name, such as
 30c90000.easrc, and are attached to the same ASoC card debugfs directory.
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
 Upstream-Status: Inappropriate No time for upstreaming
 
 diff --git a/sound/soc/fsl/fsl_asrc_dma.c b/sound/soc/fsl/fsl_asrc_dma.c

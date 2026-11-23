@@ -1,3 +1,15 @@
+ASoC: fsl-asoc-card, wm8960: support TS3A227E headset detection
+
+Add an optional "audio-headset" phandle to fsl-asoc-card that points to
+a TS3A227E headset detection chip. When present, it is registered as an
+aux device whose init callback creates the headphone jack, attaches it
+to the TS3A227E and keeps the MICB pin enabled.
+
+Add a "wlf,mic-bias-0.6" property to wm8960 that selects a MIC BIAS
+level of 0.6 * AVDD instead of the default 0.9 * AVDD, as needed when
+the TS3A227E handles the headset microphone bias.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

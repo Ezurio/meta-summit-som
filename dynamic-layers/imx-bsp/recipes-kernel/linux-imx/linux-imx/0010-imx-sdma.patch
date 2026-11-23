@@ -1,3 +1,10 @@
+dmaengine: imx-sdma: don't load channel context without buffer descriptor
+
+sdma_load_context() uses the channel 0 buffer descriptor (bd0) to
+transfer the context to the SDMA engine. Return -EBUSY instead of
+dereferencing a NULL bd0 when it is not available.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

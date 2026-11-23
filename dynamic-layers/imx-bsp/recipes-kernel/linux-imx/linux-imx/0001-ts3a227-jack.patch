@@ -1,3 +1,15 @@
+ASoC: ts3a227e: allow clearing the jack and set up keys in set_jack
+
+ts3a227e_set_jack() rejects a NULL jack with -EINVAL and defers to
+ts3a227e_enable_jack_detect(), so a machine driver cannot detach the
+jack through the component set_jack() API.
+
+Make ts3a227e_set_jack() the implementation: a NULL jack clears the
+stored jack and succeeds, otherwise the button keys are configured as
+before. Keep ts3a227e_enable_jack_detect() as a thin wrapper around
+snd_soc_component_set_jack() for existing callers.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

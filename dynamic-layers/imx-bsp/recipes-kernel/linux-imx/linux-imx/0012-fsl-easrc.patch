@@ -1,3 +1,9 @@
+ASoC: fsl_easrc: use dev_err_probe() for the mem clock
+
+Use dev_err_probe() when the mem clock cannot be obtained so that a
+probe deferral is not logged as an error.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

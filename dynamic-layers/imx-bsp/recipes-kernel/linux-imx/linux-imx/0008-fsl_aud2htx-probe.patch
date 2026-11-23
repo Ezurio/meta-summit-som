@@ -1,3 +1,9 @@
+ASoC: fsl_aud2htx: use dev_err_probe() in probe
+
+Use dev_err_probe() for the probe error paths so that -EPROBE_DEFER is
+not reported as an error and the deferral reason is recorded.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

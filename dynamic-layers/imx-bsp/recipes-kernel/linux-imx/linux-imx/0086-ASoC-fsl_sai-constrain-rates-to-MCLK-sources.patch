@@ -1,4 +1,4 @@
-From: Summit <noreply@example.com>
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 Subject: [PATCH] ASoC: fsl_sai: constrain rates to MCLK sources
 
 When the SAI is clock provider and no pll8k/pll11k clocks are described,
@@ -8,7 +8,7 @@ rates that later fail in hw_params.
 
 Upstream-Status: Inappropriate [board-specific rate constraint]
 
-Signed-off-by: Summit <noreply@example.com>
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 ---
 diff --git a/sound/soc/fsl/fsl_sai.c b/sound/soc/fsl/fsl_sai.c
 index 911c6d2..91d99c1 100644

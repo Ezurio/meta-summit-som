@@ -1,3 +1,9 @@
+drm/imx: sec_mipi_dsim: use dev_err_probe() for bind failures
+
+Use dev_err_probe() when attaching the bridge or binding the sec dsim
+bridge fails, so a probe deferral is not logged as an error.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

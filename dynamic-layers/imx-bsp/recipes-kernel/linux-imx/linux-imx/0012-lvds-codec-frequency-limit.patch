@@ -1,3 +1,11 @@
+drm/bridge: lvds-codec: add min/max pixel clock limits
+
+Read optional "min-frequency" and "max-frequency" properties (in Hz)
+from the device tree and implement .mode_valid() to reject display
+modes whose pixel clock is outside that range. Without a
+"max-frequency" property the upper limit is not enforced.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

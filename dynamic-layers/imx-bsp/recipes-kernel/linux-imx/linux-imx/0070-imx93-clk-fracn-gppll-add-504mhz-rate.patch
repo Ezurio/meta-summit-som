@@ -1,3 +1,10 @@
+clk: imx: fracn-gppll: add 504 MHz rate
+
+Our LCD requires a 72 MHz pixel clock. Add a 504 MHz entry
+(mdiv 168, rdiv 0, odiv 8) to the fractional-N GPPLL rate table so the
+PLL can provide the rate used to generate that pixel clock.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate NXP proprietary driver
 

@@ -1,3 +1,10 @@
+rtc: rv3028: avoid name collisions with multiple devices
+
+Make the clkout clock name and the nvmem and eeprom ids unique by
+including the RTC id, so more than one RV3028 can be registered without
+clock or nvmem name conflicts.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming 
 

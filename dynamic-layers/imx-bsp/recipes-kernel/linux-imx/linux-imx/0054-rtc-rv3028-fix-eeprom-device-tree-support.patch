@@ -1,3 +1,10 @@
+rtc: rv3028: use the device tree eeprom child node for the eeprom nvmem
+
+Set the of_node of the EEPROM nvmem device to the child node compatible
+with "microcrystal,rv3028-eeprom", so nvmem cells described under that
+node in the device tree can be resolved.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming 
 

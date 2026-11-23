@@ -1,3 +1,11 @@
+media: nxp: imx-mipi-csis: Added support for device tree linking
+
+Create the links to the sensor from the device tree (fwnode) graph as
+enabled and immutable when the sensor subdev is bound, and record the
+remote subdev and pad as the CSI-2 source. Clear them again when the
+sensor is unbound.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
 

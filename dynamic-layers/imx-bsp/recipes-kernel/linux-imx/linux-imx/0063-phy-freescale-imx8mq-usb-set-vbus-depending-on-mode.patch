@@ -3,6 +3,14 @@ From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 Date: Tue, 7 May 2024 14:22:36 +0200
 Subject: [PATCH] phy: freescale: imx8mq-usb: set vbus depending on mode
 
+The PHY enabled the vbus regulator unconditionally on power on, which
+drives VBUS even when the port operates as a USB device.
+
+Enable vbus only when the PHY is switched to host mode and disable it
+when switched to device mode, tracking the state in vbus_enabled so the
+enable/disable calls stay balanced, including on power off. Also make
+the vbus supply optional so boards that do not describe one still probe.
+
 Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 ---
  drivers/phy/freescale/phy-fsl-imx8mq-usb.c | 22 ++++++++++++++++------
