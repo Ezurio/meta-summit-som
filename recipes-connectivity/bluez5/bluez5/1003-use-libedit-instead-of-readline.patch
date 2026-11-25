@@ -1,8 +1,15 @@
-# Note: Using libedit as the readline backend requires libedit compatibility
-# patches (package/libedit/1000 through 1003) to support callback mode, prompt
-# literal escapes (COLOR_OFF), and rl_clear_visible_line / rl_reset_line_state.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] client: use libedit instead of readline
+
+Note: Using libedit as the readline backend requires libedit compatibility
+patches (package/libedit/1000 through 1003) to support callback mode, prompt
+literal escapes (COLOR_OFF), and rl_clear_visible_line / rl_reset_line_state.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
 Upstream-Status: Inappropriate [OE-specific]
-#
+---
 diff -ruN a/attrib/interactive.c b/attrib/interactive.c
 --- a/attrib/interactive.c	2026-09-17 17:49:23.353457153 -0400
 +++ b/attrib/interactive.c	2026-09-17 16:21:42.500990987 -0400

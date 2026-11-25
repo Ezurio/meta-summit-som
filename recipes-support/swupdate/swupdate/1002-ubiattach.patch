@@ -1,9 +1,14 @@
-
-Upstream-Status: Inappropriate No time for upstreaming
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] swupdate: auto-attach UBI devices when needed
 
 Auto-attach UBI devices when needed during volume operations.
 Export scan_ubi_partitions for use in ubivol_handler.
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate No time for upstreaming
+---
 --- a/corelib/mtd-interface.c
 +++ b/corelib/mtd-interface.c
 @@ -342,8 +342,7 @@ static void scan_for_ubi_devices(void)

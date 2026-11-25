@@ -1,5 +1,10 @@
-Upstream-Status: Inappropriate [OE-specific]
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] meson: install the provider into lib/ossl-modules
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate [OE-specific]
 ---
 --- a/src/meson.build
 +++ b/src/meson.build

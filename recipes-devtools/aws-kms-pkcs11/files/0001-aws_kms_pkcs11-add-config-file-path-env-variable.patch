@@ -1,5 +1,11 @@
-Upstream-Status: Inappropriate [OE-specific]
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: add config file path environment variable
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate [OE-specific]
+---
 --- a/aws_kms_pkcs11.cpp	2026-01-23 15:47:29.987038478 -0500
 +++ b/aws_kms_pkcs11.cpp	2026-01-23 15:47:53.526340149 -0500
 @@ -72,6 +72,11 @@

@@ -1,5 +1,11 @@
-Upstream-Status: Inappropriate [OE-specific]
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: only delete the session if it is non-null
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate [OE-specific]
+---
 --- a/aws_kms_pkcs11.cpp
 +++ b/aws_kms_pkcs11.cpp
 @@ -476,12 +476,11 @@

@@ -1,5 +1,11 @@
-Upstream-Status: Inappropriate [OE-specific]
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: support kms_key_arn in the config
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate [OE-specific]
+---
 --- a/b/aws_kms_pkcs11.cpp	2026-06-04 11:16:02.143269041 -0400
 +++ b/aws_kms_pkcs11.cpp	2026-06-04 11:16:24.650289261 -0400
 @@ -149,6 +149,7 @@

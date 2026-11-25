@@ -1,7 +1,11 @@
-Fix version parsing to avoid false error messages when version is valid.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Fix version parsing to avoid false error messages when version is valid
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/core/artifacts_versions.c
 +++ b/core/artifacts_versions.c
 @@ -165,7 +165,7 @@ int64_t parse_version(const char *version_string)

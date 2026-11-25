@@ -1,10 +1,14 @@
-pkcs11: add rsa_pkcs_mechanism option
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] pkcs11: add rsa_pkcs_mechanism option
 
 AWS KMS's PKCS#11 provider implements CKM_RSA_PKCS, but not CKM_RSA_X_509.
 Allow callers to request CKM_RSA_PKCS while retaining the upstream default.
 
-Upstream-Status: Inappropriate [OE-specific]
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
+Upstream-Status: Inappropriate [OE-specific]
+---
 --- a/spsdk_pkcs11/provider.py
 +++ b/spsdk_pkcs11/provider.py
 @@ -37,6 +37,7 @@

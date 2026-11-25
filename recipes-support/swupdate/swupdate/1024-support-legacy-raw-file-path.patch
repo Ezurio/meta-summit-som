@@ -1,7 +1,11 @@
-Support raw file paths that may or may not start with leading slash.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Support raw file paths that may or may not start with leading slash
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/handlers/raw_handler.c
 +++ b/handlers/raw_handler.c
 @@ -162,8 +162,8 @@ static int install_raw_file(struct img_type *img,

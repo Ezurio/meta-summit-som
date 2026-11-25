@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] mc-mint: print the usage text with fputs
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inactive-Upstream
-
+---
 diff -Naur a/src/mint.c b/src/mint.c
 --- a/src/mint.c	2022-02-03 15:41:48.000000000 -0500
 +++ b/src/mint.c	2022-02-03 15:42:32.321246021 -0500

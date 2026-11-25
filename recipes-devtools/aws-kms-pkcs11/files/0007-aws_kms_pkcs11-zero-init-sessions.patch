@@ -1,12 +1,16 @@
-aws_kms_pkcs11: zero-initialize new sessions
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: zero-initialize new sessions
 
 C_OpenSession allocated the session with malloc() and left
 find_objects_template uninitialized. C_FindObjectsFinal frees it, so a Final
 without a matching Init freed stale heap data, causing intermittent
 "double free or corruption" aborts while signing.
 
-Upstream-Status: Inappropriate [OE-specific]
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
+Upstream-Status: Inappropriate [OE-specific]
+---
 --- a/aws_kms_pkcs11.cpp
 +++ b/aws_kms_pkcs11.cpp
 @@ -462,6 +462,8 @@

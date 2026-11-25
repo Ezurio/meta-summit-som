@@ -1,7 +1,11 @@
-Prevent premature abort on write errors, allow recovery mechanisms to handle failures.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Prevent premature abort on write errors, allow recovery mechanisms to handle failures
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/ipc/network_ipc-if.c
 +++ b/ipc/network_ipc-if.c
 @@ -192,9 +192,7 @@ int ipc_send_data(int connfd, swupdate_request *rq)

@@ -1,7 +1,11 @@
-Add support for skip-check property on UBI volumes to disable CRC checking.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Add support for skip-check property on UBI volumes to disable CRC checking
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/handlers/ubivol_handler.c
 +++ b/handlers/ubivol_handler.c
 @@ -303,6 +303,12 @@ static int swap_volnames(libubi_t libubi,

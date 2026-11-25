@@ -1,6 +1,6 @@
-Upstream-Status: Inappropriate [OE-specific]
-
-Makefile: honor CXXFLAGS and LDFLAGS
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Makefile: honor CXXFLAGS and LDFLAGS
 
 The aws_kms_pkcs11.so link rule ignores the standard CXXFLAGS and
 LDFLAGS variables, so flags supplied by the build system never reach
@@ -15,6 +15,10 @@ build machine instead of the host directory, and loading fails with
 Pass the standard flags to the module build so the build system can set
 compiler flags and the library search path.
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate [OE-specific]
+---
 --- a/Makefile
 +++ b/Makefile
 @@ -187,8 +187,8 @@

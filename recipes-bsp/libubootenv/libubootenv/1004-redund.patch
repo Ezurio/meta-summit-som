@@ -1,8 +1,13 @@
---- a/src/uboot_env.c
-+++ b/src/uboot_env.c
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] libubootenv: fix redundant environment store
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
+--- a/src/uboot_env.c
++++ b/src/uboot_env.c
 @@ -602,18 +602,23 @@ int libuboot_env_store(struct uboot_ctx *ctx)
  
  	copy = ctx->redundant ? (ctx->current ? 0 : 1) : 0;

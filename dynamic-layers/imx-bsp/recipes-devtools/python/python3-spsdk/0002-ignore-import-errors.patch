@@ -1,4 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] spsdk: ignore import errors of optional USB and UUU modules
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
 Upstream-Status: Inappropriate [Yocto native integration adjustments]
+---
 --- a/spsdk/uboot/spsdk_uuu.py
 +++ b/spsdk/uboot/spsdk_uuu.py
 @@ -18,8 +18,11 @@

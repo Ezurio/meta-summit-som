@@ -1,7 +1,11 @@
-Add support for configurable timeout in hawkbit/suricatta configuration.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Add support for configurable timeout in hawkbit/suricatta configuration
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/corelib/server_utils.c
 +++ b/corelib/server_utils.c
 @@ -25,6 +25,8 @@ channel_op_res_t channel_set_options(channel_t *this, channel_data_t *channel_d

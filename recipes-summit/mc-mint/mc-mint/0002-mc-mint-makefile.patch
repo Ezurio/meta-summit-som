@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] mc-mint: honor CC and CFLAGS from the environment in the Makefile
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inactive-Upstream
-
+---
 diff --git a/Makefile b/Makefile
 --- a/Makefile
 +++ b/Makefile

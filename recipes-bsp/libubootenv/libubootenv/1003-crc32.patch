@@ -1,8 +1,13 @@
---- a/src/uboot_env.c	2022-03-28 18:27:35.000000000 
-+++ b/src/uboot_env.c	2022-03-29 01:29:24.000000000 
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] libubootenv: use a built-in crc32 instead of zlib
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
+--- a/src/uboot_env.c	2022-03-28 18:27:35.000000000 
++++ b/src/uboot_env.c	2022-03-29 01:29:24.000000000 
 @@ -31,7 +31,6 @@
  #include <sys/stat.h>
  #include <sys/wait.h>

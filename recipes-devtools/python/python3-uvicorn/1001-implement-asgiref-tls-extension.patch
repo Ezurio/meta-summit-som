@@ -1,7 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
 Subject: [PATCH] Implement asgiref TLS extension
 
-Upstream-Status: Inappropriate [Summit-specific; upstream PR #1119 closed in favour of #3133]
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
+Upstream-Status: Inappropriate [Summit-specific; upstream PR #1119 closed in favour of #3133]
+---
 --- a/uvicorn/config.py
 +++ b/uvicorn/config.py
 @@ -280,6 +280,7 @@ class Config:

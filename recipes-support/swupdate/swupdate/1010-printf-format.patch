@@ -1,7 +1,11 @@
-Fix printf format for inode when __USE_FILE_OFFSET64 is defined.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Fix printf format for inode when __USE_FILE_OFFSET64 is defined
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/core/notifier.c
 +++ b/core/notifier.c
 @@ -538,7 +538,11 @@ static int notifier_init(struct notifier *notifier)

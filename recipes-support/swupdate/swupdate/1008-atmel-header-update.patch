@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] flash_handler: add Atmel boot header support
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 diff --git a/include/swupdate_image.h b/include/swupdate_image.h
 index fb54ace55c..d1d3517daf 100644
 --- a/include/swupdate_image.h

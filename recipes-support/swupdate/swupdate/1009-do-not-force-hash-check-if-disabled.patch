@@ -1,7 +1,11 @@
-Disable hash verification check enforcement when CONFIG_HASH_VERIFY is disabled.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Disable hash verification check enforcement when CONFIG_HASH_VERIFY is disabled
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/core/parser.c
 +++ b/core/parser.c
 @@ -43,7 +43,7 @@ static int check_missing_hash(struct imglist *list)

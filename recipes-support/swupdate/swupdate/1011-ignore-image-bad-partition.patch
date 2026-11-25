@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] flash_handler: add the ignore_bad transform
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 diff --git a/handlers/flash_handler.c b/handlers/flash_handler.c
 index 02e0c43937..ce9f01bb68 100644
 --- a/handlers/flash_handler.c

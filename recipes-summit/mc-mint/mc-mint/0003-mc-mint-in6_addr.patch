@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] mc-mint: drop the Linux-specific in6_addr multicast check
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inactive-Upstream
-
+---
 diff --git a/src/ipv6_net.c b/src/ipv6_net.c
 --- a/src/ipv6_net.c
 +++ b/src/ipv6_net.c

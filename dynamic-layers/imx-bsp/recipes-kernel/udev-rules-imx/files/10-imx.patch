@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] udev: match the dma_heap CMA device by subsystem
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate Nobody to submit to
-
+---
 --- a/10-imx.rules
 +++ b/10-imx.rules
 @@ -21,7 +21,7 @@

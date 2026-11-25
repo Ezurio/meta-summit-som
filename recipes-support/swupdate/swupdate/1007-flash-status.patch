@@ -1,7 +1,11 @@
-Add notification message when installing flash images to show progress.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Add notification message when installing flash images to show progress
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/handlers/flash_handler.c
 +++ b/handlers/flash_handler.c
 @@ -649,6 +649,7 @@ static int install_flash_image(struct img_type *img,

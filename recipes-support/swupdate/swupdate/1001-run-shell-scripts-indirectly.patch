@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] shell_scripthandler: run shell scripts through /bin/sh
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/handlers/shell_scripthandler.c
 +++ b/handlers/shell_scripthandler.c
 @@ -39,7 +39,7 @@ static int execute_shell_script(struct img_type *img, const char *fnname)

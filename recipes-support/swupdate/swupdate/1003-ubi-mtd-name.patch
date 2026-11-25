@@ -1,7 +1,11 @@
-Allow using mtdname as device name for UBI partitions when device field is not set.
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Allow using mtdname as device name for UBI partitions when device field is not set
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate No time for upstreaming
-
+---
 --- a/parser/parser.c
 +++ b/parser/parser.c
 @@ -602,6 +602,9 @@ static int parse_partitions(parsertype p, void *cfg, struct swupdate_cfg *swcfg)

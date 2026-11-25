@@ -5,7 +5,6 @@ SRC_URI:append:summitsom = "\
         file://1002-ubiattach.patch \
         file://1003-ubi-mtd-name.patch \
         file://1004-hawkbit-config-timeout.patch \
-        file://1005-install-staging.patch \
         file://1006-enable-optional-https-certificate-check.patch \
         file://1007-flash-status.patch \
         file://1008-atmel-header-update.patch \

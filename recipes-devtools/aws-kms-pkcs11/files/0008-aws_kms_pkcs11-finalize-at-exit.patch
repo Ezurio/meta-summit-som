@@ -1,9 +1,15 @@
-Upstream-Status: Inappropriate [OE-specific]
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: finalize at exit
 
 Run C_Finalize from an atexit handler, before AWS static destructors and
 OpenSSL cleanup, to avoid exit-time double free or corruption (was in 0.0.17 as
 0003-fix-attempt-using-atexit).
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate [OE-specific]
+---
 --- a/aws_kms_pkcs11.cpp
 +++ b/aws_kms_pkcs11.cpp
 @@ -5,6 +5,8 @@

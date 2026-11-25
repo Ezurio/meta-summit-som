@@ -1,3 +1,7 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] swupdate: detach from the console when started by the init script
+
 Detach swupdate's stdin/stdout/stderr from the console when started via
 the SysV init script, using start-stop-daemon's --background option
 (the same mechanism used by Buildroot's S80swupdate). This prevents
@@ -5,9 +9,10 @@ swupdate's console_notifier output from appearing on screen. Messages
 sent via syslog()/-L are unaffected, since syslog() writes to /dev/log
 independently of stdio.
 
-Upstream-Status: Inappropriate [distro-specific init-script behavior]
-Signed-off-by: Ezurio
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
+Upstream-Status: Inappropriate [distro-specific init-script behavior]
+---
 --- a/swupdate
 +++ b/swupdate
 @@ -57,7 +57,11 @@

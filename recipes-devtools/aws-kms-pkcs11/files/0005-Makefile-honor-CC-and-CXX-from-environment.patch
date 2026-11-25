@@ -1,4 +1,6 @@
-Makefile: honor CC and CXX from the environment
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] Makefile: honor CC and CXX from the environment
 
 The upstream Makefile hardcodes "gcc" and "g++", which breaks cross
 compilation: the build host compiler is used instead of the cross
@@ -7,10 +9,10 @@ compiler, and the link fails with "file in wrong format".
 Use $(CC)/$(CXX) instead so the toolchain supplied by the build system is
 used for both host and target builds.
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
 Upstream-Status: Pending
-
-Signed-off-by: Buildroot <buildroot@example.com>
-
+---
 --- a/Makefile
 +++ b/Makefile
 @@ -1,5 +1,8 @@

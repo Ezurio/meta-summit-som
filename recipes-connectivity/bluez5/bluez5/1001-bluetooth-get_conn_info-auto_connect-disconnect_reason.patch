@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] device: add conn_info, auto_connect and disconnect_reason support
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inappropriate
-
+---
 diff --git a/src/device.c b/src/device.c
 index 3992f9a..a596091 100644
 --- a/src/device.c

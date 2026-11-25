@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] mc-mint: drop the per-second packet burst logic from regular transmit
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inactive-Upstream
-
+---
 diff --git a/src/ipv4_net.c b/src/ipv4_net.c
 --- a/src/ipv4_net.c
 +++ b/src/ipv4_net.c

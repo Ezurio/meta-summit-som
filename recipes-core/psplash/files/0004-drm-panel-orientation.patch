@@ -1,4 +1,6 @@
-Upstream-Status: Inappropriate Custom board patch, not suitable for upstreaming
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] psplash: use the DRM panel orientation when no angle is given
 
 If no explicit -a angle is given, query the DRM "panel orientation" property
 from the DRM device corresponding to the fbdev in use. Resolve the DRM card
@@ -11,6 +13,8 @@ Enum values: "Normal"=0 deg, "Upside Down"=180 deg,
              "Left Side Up"=90 deg, "Right Side Up"=270 deg.
 
 Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom board patch, not suitable for upstreaming
 ---
 diff --git a/configure.ac b/configure.ac
 --- a/configure.ac

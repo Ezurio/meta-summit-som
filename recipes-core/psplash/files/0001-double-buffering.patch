@@ -1,5 +1,11 @@
-Upstream-Status: Inappropriate No time to dig
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] psplash-fb: use debug output for FBIOPUT_VSCREENINFO failure
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate No time to dig
+---
 diff --git a/psplash-fb.c b/psplash-fb.c
 index 2babb5f..98423ff 100644
 --- a/psplash-fb.c

@@ -1,6 +1,11 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] mc-mint: use socklen_t for the receive address length
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 
 Upstream-Status: Inactive-Upstream
-
+---
 diff -Naur a/src/transmit.c b/src/transmit.c
 --- b/src/transmit.c	2022-02-03 15:44:32.000000000 -0500
 +++ b/src/transmit.c	2022-02-03 15:49:59.074626808 -0500
