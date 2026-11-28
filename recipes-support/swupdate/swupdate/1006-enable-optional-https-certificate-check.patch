@@ -1,5 +1,5 @@
 From 5f2b5c633f164888fe7c620ecdfed0f31370fff1 Mon Sep 17 00:00:00 2001
-From: 
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 Date: Tue, 15 Sep 2020 06:35:51 +0000
 Subject: [PATCH 1/1] Added support for https certificate verification in
  download mode (if parameter is not passed, certificates will not be verified)

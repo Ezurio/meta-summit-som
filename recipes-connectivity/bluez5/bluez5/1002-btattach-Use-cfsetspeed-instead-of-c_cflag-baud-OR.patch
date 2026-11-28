@@ -1,4 +1,5 @@
-From: Ezurio
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
 Subject: [PATCH] btattach: Use cfsetspeed() instead of OR-ing baud into c_cflag
 
 Upstream-Status: Inappropriate [not submitted upstream]

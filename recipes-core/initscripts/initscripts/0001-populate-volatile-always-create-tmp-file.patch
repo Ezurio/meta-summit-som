@@ -1,4 +1,5 @@
-From: Summit SOM
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
 Subject: [PATCH] populate-volatile.sh: always create the temporary config file
 
 The temp file is only created by concatenating the volatiles config files
