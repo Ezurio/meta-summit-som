@@ -6,9 +6,12 @@
 the plaintext provisioning archive or its decryption key in the target root
 filesystem. A product supplies certificates, private keys, and other data in a
 `prov_data` directory. During the secured build, the recipe creates an archive
-and encrypts it with a fleet AES-256 key. The target asks the i.MX93 EdgeLock
+and encrypts it with a fleet AES-256 key. The target asks the EdgeLock
 Secure Enclave (ELE) to unwrap that fleet key and perform the authenticated
 decryption.
+
+It supports the i.MX91, i.MX93 and i.MX95 families (including the i.MX952 and
+i.MX937). The i.MX8M parts have no ELE.
 
 The design separates the following material:
 
@@ -117,6 +120,25 @@ Configure only the common parent path:
     SIG_SUPPORT_PATH = "/secure/build-inputs/product/nitrogen/ahab"
 
 Non-secure builds only read `prov_data/`; the other inputs are not required.
+
+## i.MX95 family: ML-DSA second signature
+
+The i.MX95, i.MX952 and i.MX937 use a V2 AHAB container, which can carry an
+ML-DSA signature next to the EC one. The signed key-exchange message is built
+the same way as the kernel and `flash.bin` signatures: uncomment `signer_#2`
+and `srk_table_#2` in `spsdk_ahab.yaml` and put the ML-DSA key (`.pem`, in
+`keys/`) and the SRK public keys (`.pub`, in `crts/`) next to the EC ones.
+SPSDK 3.13 takes ML-DSA-65 and ML-DSA-87. With an HSM, `HSM_AHAB_PQC_KEY_ID`
+supplies `signer_#2`. The other families ignore these entries.
+
+The signed message is 576 bytes for a V1 container (i.MX91 and i.MX93). A V2
+container is 664 bytes with the EC signature only, 6248 bytes with ML-DSA-65
+and 8208 bytes with ML-DSA-87. `summit-prov-imx` checks the V2 size against
+the length in the container header. The key-import TLV stays 141 bytes.
+
+The device must have the PQC SRK table hash fused (`pqc_srkh`) next to the
+classic one. Export `nxp-prod-ka-public.bin` from a device of the family you build for, with
+`--family` set accordingly. The development file was exported from i.MX93 devices.
 
 ## Device lifecycle
 

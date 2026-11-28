@@ -20,6 +20,18 @@ def absolute_input(path: str, directory: Path) -> str:
     return str(directory / path)
 
 
+def local_signer(key: str, key_path: Path) -> str:
+    """Return the signature provider string of a key file in the key directory."""
+
+    path = absolute_input(key, key_path)
+    signer = f"type=file;file_path={path}"
+    password_file = key_path / "key_pass.txt"
+    # SPSDK rejects a password for a key that is not encrypted
+    if password_file.is_file() and b"ENCRYPTED" in Path(path).read_bytes()[:128]:
+        signer += f";password={password_file}"
+    return signer
+
+
 def main() -> None:
     """Generate the signed ELE key-exchange message and wrapped-key TLV."""
 
@@ -33,6 +45,12 @@ def main() -> None:
     parser.add_argument("--family", required=True)
     parser.add_argument("--issue-date", required=True)
     parser.add_argument("--signer")
+    parser.add_argument("--signer2")
+    parser.add_argument(
+        "--pqc",
+        action="store_true",
+        help="the family has a V2 AHAB container, which carries an ML-DSA second signature",
+    )
     args = parser.parse_args()
 
     sig_support_path = args.sig_support_path.resolve()
@@ -54,18 +72,24 @@ def main() -> None:
     with (sig_support_path / "spsdk_ahab.yaml").open(encoding="utf-8") as stream:
         ahab = yaml.safe_load(stream)
 
-    signer = args.signer or str(ahab["signer"])
-    if not args.signer and not signer.startswith("type="):
-        signer = f"type=file;file_path={absolute_input(signer, sig_key_path)}"
-        password_file = sig_key_path / "key_pass.txt"
-        if password_file.is_file():
-            signer += f";password={password_file}"
-
+    signer = args.signer or local_signer(str(ahab["signer"]), sig_key_path)
     srk_table = ahab["srk_table"]
-    srk_table["srk_array"] = [
-        absolute_input(str(certificate), sig_support_path / "crts")
-        for certificate in srk_table["srk_array"]
-    ]
+    tables = [srk_table]
+    signer2 = None
+    # signer_#2 and srk_table_#2 are the ML-DSA signature of a V2 container. SPSDK
+    # ignores them on the families without one, so one config can serve them all.
+    if args.pqc and "signer_#2" in ahab:
+        signer2 = args.signer2 or local_signer(str(ahab["signer_#2"]), sig_key_path)
+        tables.append(srk_table["srk_table_#2"])
+    else:
+        srk_table.pop("srk_table_#2", None)
+        if args.pqc and args.signer2:
+            raise SystemExit("--signer2 needs a signer_#2 entry in spsdk_ahab.yaml")
+    for table in tables:
+        table["srk_array"] = [
+            absolute_input(str(certificate), sig_support_path / "crts")
+            for certificate in table["srk_array"]
+        ]
 
     private_key = load_pem_private_key(oem_private_key.read_bytes(), password=None)
     public_numbers = private_key.public_key().public_numbers()
@@ -105,8 +129,6 @@ def main() -> None:
         "signer": signer,
         "srk_table": srk_table,
         "message": {
-            "cert_version": 0,
-            "cert_permission": 0,
             "issue_date": args.issue_date,
             "command": {
                 "KEY_EXCHANGE_REQ": {
@@ -128,6 +150,14 @@ def main() -> None:
             },
         },
     }
+    if args.pqc:
+        # The V2 container carries the certificate version, not the message
+        key_exchange["cert_version"] = 0
+        if signer2:
+            key_exchange["signer_#2"] = signer2
+    else:
+        key_exchange["message"]["cert_version"] = 0
+        key_exchange["message"]["cert_permission"] = 0
     key_exchange_config.write_text(yaml.safe_dump(key_exchange, sort_keys=False), encoding="utf-8")
 
     try:

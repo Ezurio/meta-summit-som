@@ -1,4 +1,4 @@
-SUMMARY = "Summit ELE provisioning helper for NXP i.MX93"
+SUMMARY = "Summit ELE provisioning helper for NXP i.MX9"
 DESCRIPTION = "Installs the ELE provisioning helper and offline-generated, non-secret provisioning artifacts used to derive a persistent OEM import master key, import a wrapped volatile fleet key, and decrypt an AES-GCM provisioning payload. Builds without SECURE_BOOT instead install an AES-CBC payload decrypted with a per-build key stored in the image."
 
 LICENSE = "Ezurio"
@@ -19,7 +19,7 @@ RDEPENDS:${PN} = " \
     "
 
 PACKAGE_ARCH = "${MACHINE_ARCH}"
-COMPATIBLE_MACHINE = "(mx93-generic-bsp)"
+COMPATIBLE_MACHINE = "(mx91-generic-bsp|mx93-generic-bsp|mx95-generic-bsp)"
 
 inherit python3native systemd
 inherit ${@oe.utils.ifelse( \
@@ -44,6 +44,7 @@ SUMMIT_PROV_IMX_DATADIR = "${datadir}/summit-prov-imx"
 # Avoid SPSDK's host-clock default so signed-message output is reproducible.
 SUMMIT_PROV_IMX_ISSUE_DATE = "2026-08"
 SUMMIT_PROV_IMX_SIGNER ?= ""
+SUMMIT_PROV_IMX_SIGNER2 ?= ""
 
 SYSTEMD_SERVICE:${PN} = "summit-prov-imx.service"
 SYSTEMD_AUTO_ENABLE = "enable"
@@ -153,6 +154,12 @@ summit_prov_imx_install_secure () {
     if [ -n "${SUMMIT_PROV_IMX_SIGNER}" ]; then
         SIGNER_ARGS="--signer ${SUMMIT_PROV_IMX_SIGNER}"
     fi
+    if [ "${SPSDK_AHAB_PQC}" = "1" ]; then
+        SIGNER_ARGS="$SIGNER_ARGS --pqc"
+        if [ -n "${SUMMIT_PROV_IMX_SIGNER2}" ]; then
+            SIGNER_ARGS="$SIGNER_ARGS --signer2 ${SUMMIT_PROV_IMX_SIGNER2}"
+        fi
+    fi
     ${PYTHON} "${S}/generate_ele_artifacts.py" \
         --sig-support-path "${SIG_SUPPORT_PATH}" \
         --sig-key-path "${SIG_KEY_PATH}" \
@@ -165,8 +172,12 @@ summit_prov_imx_install_secure () {
         ${SIGNER_ARGS}
     rmdir "${B}/ele-generation-work"
 
-    [ "$(stat -c %s "${B}/generated-ele/key-exchange.bin")" -eq 576 ] || \
-        bbfatal "Generated key-exchange.bin must be 576 bytes"
+    # The V2 container of the i.MX95 family grows with its ML-DSA signature, and
+    # the helper checks it against the length in its own header.
+    if [ "${SPSDK_AHAB_PQC}" != "1" ]; then
+        [ "$(stat -c %s "${B}/generated-ele/key-exchange.bin")" -eq 576 ] || \
+            bbfatal "Generated key-exchange.bin must be 576 bytes"
+    fi
     [ "$(stat -c %s "${B}/generated-ele/oem-ka-public.bin")" -eq 64 ] || \
         bbfatal "Generated oem-ka-public.bin must be 64 bytes"
     [ "$(stat -c %s "${B}/generated-ele/key-import-tlv.bin")" -eq 141 ] || \

@@ -40,7 +40,7 @@ RDEPENDS:${PN}:append:k3 = " \
     summit-prov-ti \
     "
 
-RDEPENDS:${PN}:append:mx93-generic-bsp:summit-secure = " \
+RDEPENDS:${PN}:append:mx9-generic-bsp:summit-secure = " \
     summit-prov-imx \
     "
 

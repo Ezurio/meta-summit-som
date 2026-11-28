@@ -16,6 +16,9 @@
 #define EXPECTED_KE_SIZE      576u
 #define EXPECTED_KE_NONE_SIZE 504u
 #define EXPECTED_TLV_SIZE     141u
+#define AHAB_CONTAINER_V1     0x00
+#define AHAB_CONTAINER_V2     0x02
+#define AHAB_CONTAINER_TAG    0x89
 #define GCM_IV_SIZE           12u
 #define GCM_TAG_SIZE          16u
 /*
@@ -84,6 +87,27 @@ static int write_file(const char *path, const uint8_t *data, size_t size)
         return -1;
     }
     return 0;
+}
+
+/*
+ * A V1 container has a fixed size. A V2 container (i.MX95 family) grows with
+ * its ML-DSA signature and public key, so only its own length field and the
+ * ELE shared-memory limit can bound it.
+ */
+static int check_signed_message(const uint8_t *message, size_t size)
+{
+    if (size >= 4 && message[3] == AHAB_CONTAINER_TAG) {
+        if (message[0] == AHAB_CONTAINER_V1 &&
+            (size == EXPECTED_KE_SIZE || size == EXPECTED_KE_NONE_SIZE))
+            return 0;
+        if (message[0] == AHAB_CONTAINER_V2 && size <= MAX_PLAINTEXT_SIZE &&
+            size == (size_t)(message[1] | (message[2] << 8)))
+            return 0;
+    }
+    fprintf(stderr, "[FAIL] invalid signed message: %zu bytes, V1 container "
+            "of %u or %u bytes, or V2 container of its own length expected\n",
+            size, EXPECTED_KE_SIZE, EXPECTED_KE_NONE_SIZE);
+    return -1;
 }
 
 static int report_hsm_error(const char *operation, hsm_err_t err)
@@ -185,12 +209,8 @@ int main(int argc, char **argv)
     payload = read_file(argv[arg + 3], &payload_size);
     if (!signed_message || !import_tlv || !payload)
         goto cleanup;
-    if (signed_message_size != EXPECTED_KE_SIZE &&
-        signed_message_size != EXPECTED_KE_NONE_SIZE) {
-        fprintf(stderr, "[FAIL] signed message size: got %zu, expected %u or %u\n",
-                signed_message_size, EXPECTED_KE_SIZE, EXPECTED_KE_NONE_SIZE);
+    if (check_signed_message(signed_message, signed_message_size))
         goto cleanup;
-    }
     if (import_tlv_size != EXPECTED_TLV_SIZE) {
         fprintf(stderr, "[FAIL] import TLV size: got %zu, expected %u\n",
                 import_tlv_size, EXPECTED_TLV_SIZE);
