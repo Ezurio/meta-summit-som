@@ -23,11 +23,41 @@ UBOOT_AHAB_AUTO_LOCK ?= "0"
 
 do_configure:append() {
     echo "CONFIG_AHAB_BOOT=y" >> "${B}/.config"
-    echo "CONFIG_SUMMIT_AUTO_CLOSE=y" >> "${B}/.config"
+    echo "CONFIG_SUMMIT_IMX_AUTO_CLOSE=y" >> "${B}/.config"
+
+    if [ "${SUMMIT_KERNEL_ROM_AUTH}" = "1" ]; then
+        # Explicit, as the defconfig values of the FIT signature stay otherwise
+        echo "CONFIG_SUMMIT_IMX_KERNEL_ROM_AUTH=y" >> "${B}/.config"
+        echo "# CONFIG_SUMMIT_IMX_KERNEL_FIT_SIG is not set" >> "${B}/.config"
+        echo "# CONFIG_FIT_SIGNATURE is not set" >> "${B}/.config"
+        echo "# CONFIG_SPL_FIT_SIGNATURE is not set" >> "${B}/.config"
+    fi
 
     if [ "${UBOOT_AHAB_AUTO_LOCK}" = "1" ]; then
-        echo "CONFIG_SUMMIT_AHAB_AUTO_LOCK=y" >> "${B}/.config"
+        echo "CONFIG_SUMMIT_IMX_AHAB_AUTO_LOCK=y" >> "${B}/.config"
     fi
+}
+
+# nxpimage ahab sign encrypts all the images of the OEM containers when the
+# signing YAML has the encryption blob. So the blob stays with SUMMIT_BOOT_ENCRYPT,
+# and goes without it, so the same spsdk_ahab.yaml serves both. The key files of
+# the blob are in SIG_SUPPORT_PATH.
+_ahab_boot_encrypt() {
+    if [ "${SUMMIT_BOOT_ENCRYPT}" != "1" ]; then
+        sed -i '/^blob:/,/^[^ #]/{/^blob:/d;/^[ #]/d;/^$/d}' "$1"
+        return
+    fi
+
+    if ! grep -q '^blob:' "$1"; then
+        bbfatal "SUMMIT_BOOT_ENCRYPT needs the encryption blob in '${SIG_SUPPORT_PATH}/spsdk_ahab.yaml'"
+    fi
+
+    for KEY in dek_key dek_keyblob; do
+        FILE="$(sed -n "s|^ *$KEY: *||p" "$1")"
+        if [ -n "$FILE" ] && [ -f "${SIG_SUPPORT_PATH}/$FILE" ]; then
+            sed -i "s|^\( *$KEY:\).*|\1 ${SIG_SUPPORT_PATH}/$FILE|" "$1"
+        fi
+    done
 }
 
 # Signs the imx-boot flash.bin via nxpimage for AHAB platforms (mx9/mx8ulp/mx8qm).
@@ -55,13 +85,28 @@ do_sign_boot_image_local() {
         SIGNER_SED="s|^ *signer: *\(.*\)|signer: type=file;file_path=${SIG_KEY_PATH}/\1|"
     fi
 
-    # Prepare the signing YAML: set family, rewrite signer to config string,
-    # and absolutize certificate paths in the SRK array.
+    # signer_#2 is the post-quantum (ML-DSA) signature of a V2 container. The
+    # password only applies to an encrypted key.
+    SIGNER2_SED=""
+    KEY2="$(sed -n 's|^ *signer_#2: *||p' "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml")"
+    if [ -n "$KEY2" ]; then
+        SIGNER2_CFG="type=file;file_path=${SIG_KEY_PATH}/$KEY2"
+        if [ -f "${KEY_PASS_TXT}" ] && grep -q ENCRYPTED "${SIG_KEY_PATH}/$KEY2"; then
+            SIGNER2_CFG="$SIGNER2_CFG;password=${KEY_PASS_TXT}"
+        fi
+        SIGNER2_SED="s|^ *signer_#2:.*|signer_#2: $SIGNER2_CFG|"
+    fi
+
+    # Prepare the signing YAML: set family, rewrite the signers to config
+    # strings, and absolutize certificate paths in the SRK arrays.
     AHAB_SIGN_YAML="${B}/spsdk_ahab_sign.yaml"
     sed -e "s|^ *\(family:\).*|\1 ${SPSDK_FAMILY}|" \
         -e "${SIGNER_SED}" \
-        -e "/srk_array/,/^[^ #]/{s|- \([^/][^ ]*\.pem\)|- ${SIG_SUPPORT_PATH}/crts/\1|}" \
+        ${SIGNER2_SED:+-e "${SIGNER2_SED}"} \
+        -e "/srk_array/,/^[^ #]/{s#- \([^/][^ ]*\.\(pem\|pub\)\)#- ${SIG_SUPPORT_PATH}/crts/\1#}" \
         "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml" > "${AHAB_SIGN_YAML}"
+
+    _ahab_boot_encrypt "${AHAB_SIGN_YAML}"
 
     bbnote "AHAB signing flash.bin for ${SPSDK_FAMILY} via nxpimage"
 

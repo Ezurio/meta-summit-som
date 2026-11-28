@@ -24,6 +24,15 @@ inherit ${@oe.utils.ifelse( \
     'fitimage-key-provider-sign', \
     '')}
 
+# Authenticate the kernel with the secure boot ROM instead of a FIT signature
+inherit ${@oe.utils.ifelse( \
+    d.getVar('SECURE_BOOT') == '1' and d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1', \
+    'summit-kernel-fit-rom-auth', \
+    '')}
+
+# The FIT do_deploy_fit deploys
+FIT_DEPLOY_SOURCE ?= "${B}/fitImage"
+
 # Real, PN-unique filenames so multiple images sharing a MACHINE don't
 # overwrite each other's fitImage. do_deploy_fit also maintains plain
 # "fitImage"/"kernel.itb"/"fit-image.its" symlinks to these for u-boot/
@@ -50,7 +59,22 @@ FIT_EXTERNAL_DTB_OVERLAYS ?= "1"
 # .scr file - it's only copied to DEPLOY_DIR_IMAGE by do_image_complete,
 # which runs after do_compile_fit.
 FIT_UBOOT_ENV ?= "${IMGDEPLOYDIR}/${IMAGE_ROOTFS_VERITY_NAME}.scr"
+
+# File with a kernel command line to put in /chosen/bootargs of each DTB in the
+# FIT, for boot flows without U-Boot, where the boot script does not run
+FIT_DTB_BOOTARGS_FILE ?= ""
 FIT_SUPPORTED_INITRAMFS_FSTYPES ?= "squashfs-zst squashfs"
+
+# Keep the image data outside the FIT structure, so a boot loader only reads
+# the small header to find and verify the images. The SPL has to, with its
+# small heap. Each image starts on a block of the eMMC/SD card. Re-signing
+# must use the same options, or mkimage embeds the data again. NAND has no
+# blocks to align to. The secure boot ROM, which authenticates, and may
+# decrypt, the whole FIT, needs the data inside it, so the rom-auth class sets
+# this empty.
+FIT_EXTERNAL_DATA_OPTS ?= "-E ${@bb.utils.contains('MACHINE_FEATURES', 'nand', '', '-B 0x200', d)}"
+FIT_MKIMAGE_EXTRA_OPTS += "${FIT_EXTERNAL_DATA_OPTS}"
+UBOOT_MKIMAGE_SIGN_ARGS += "${FIT_EXTERNAL_DATA_OPTS}"
 
 require conf/image-fitimage.conf
 
@@ -152,6 +176,14 @@ python do_compile_fit() {
         oe.types.boolean(d.getVar('FIT_SIGN_INDIVIDUAL')), d.getVar('UBOOT_SIGN_IMG_KEYNAME')
     )
 
+    def set_dtb_bootargs(dtb_name):
+        bootargs_file = d.getVar('FIT_DTB_BOOTARGS_FILE')
+        if not bootargs_file or not dtb_name.endswith('.dtb'):
+            return
+        with open(bootargs_file) as f:
+            bootargs = f.read().strip()
+        bb.process.run(['fdtput', '-t', 's', dtb_name, '/chosen', 'bootargs', bootargs])
+
     # Prepare a kernel image section.
     shutil.copyfile(os.path.join(kernel_deploydir, "linux.bin"), "linux.bin")
     with open(os.path.join(kernel_deploydir, "linux_comp")) as linux_comp_f:
@@ -208,6 +240,7 @@ python do_compile_fit() {
 
         # Copy the dtb or dtbo file into the FIT image assembly directory
         shutil.copyfile(os.path.join(kernel_deploydir, dtb_name), dtb_name)
+        set_dtb_bootargs(dtb_name)
         root_node.fitimage_emit_section_dtb(dtb_name, dtb_name,
             d.getVar("UBOOT_DTB_LOADADDRESS"), d.getVar("UBOOT_DTBO_LOADADDRESS"))
 
@@ -235,6 +268,7 @@ python do_compile_fit() {
                 # For real DTB files add an image node and a configuration node
                 else:
                     shutil.copyfile(dtb_path, dtb_name)
+                    set_dtb_bootargs(dtb_name)
                     root_node.fitimage_emit_section_dtb(dtb_name, dtb_name,
                         d.getVar("UBOOT_DTB_LOADADDRESS"), d.getVar("UBOOT_DTBO_LOADADDRESS"), True)
                     if is_overlay:
@@ -398,7 +432,7 @@ addtask compile_fit before do_image_complete
 
 do_deploy_fit() {
     install -d "${DEPLOY_DIR_IMAGE}"
-    install -m 0644 "${B}/fitImage" "${DEPLOY_DIR_IMAGE}/${FIT_DEPLOY_FITIMAGE_NAME}"
+    install -m 0644 "${FIT_DEPLOY_SOURCE}" "${DEPLOY_DIR_IMAGE}/${FIT_DEPLOY_FITIMAGE_NAME}"
     ln -snf "${FIT_DEPLOY_FITIMAGE_NAME}" "${DEPLOY_DIR_IMAGE}/${FIT_DEPLOY_KERNEL_ITB_NAME}"
     install -m 0644 "${B}/fit-image.its" "${DEPLOY_DIR_IMAGE}/${FIT_DEPLOY_ITS_NAME}"
 

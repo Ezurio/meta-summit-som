@@ -23,6 +23,8 @@ FIT_PAD_ALG = "pss"
 FIT_HASH_ALG = "sha512"
 FIT_SIGN_ALG = "rsa4096"
 
+require conf/machine/include/summit-signing-keys.inc
+
 # Must match the A53 machine: binman signs tiboot3.bin with ${SIG_KEY_PATH}/smpk.key.
 SIG_SUPPORT_PATH ?= "${SUMMIT_SOM_KEYS_DIR}/carbon"
 SIG_KEY_PATH_LOCAL = "${SIG_SUPPORT_PATH}"

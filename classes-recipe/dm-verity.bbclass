@@ -1,3 +1,11 @@
+# The dm-verity target of the root filesystem on device $1, expects the
+# values of the veritysetup output as variables
+verity_table() {
+    printf 'vroot,%s,,ro,0 %s verity 1 %s %s %s %s %s %s %s %s %s 0' \
+        ${UUID} ${DATA_SECT} ${1} ${1} ${DATA_BLOCK_SIZE} ${HASH_BLOCK_SIZE} \
+        ${DATA_BLOCKS} ${HASH_BLOCK} ${HASH_ALGORITHM} ${ROOT_HASH} ${SALT}
+}
+
 verity_setup() {
     local type=${1}
     local input=${IMAGE_NAME}.${type}
@@ -25,24 +33,45 @@ verity_setup() {
 
     printf "HASH_BLOCK=${HASH_BLOCK}\nDATA_SECT=${DATA_SECT}\n" >> ${output}.env
 
+    local nand="${@bb.utils.contains('MACHINE_FEATURES', 'nand', '1', '', d)}"
+    local ubi_arg=""
+    [ -z "${nand}" ] || ubi_arg=' ${ubi_args}'
+
+    # Boot script for U-Boot proper
     {
-        # mmcdev is unset by u-boot when booting from NAND (see set_bootside())
-        printf 'if test -z "${mmcdev}"; then\n'
-        printf '    boot_dev="/dev/ubiblock0_${bootvol}"\n'
-        printf '    ubi_args="ubi.fm_autoconvert=1 ubi.mtd=ubi,0,0,0,1 ubi.block=0,${bootvol}"\n'
-        printf 'else\n'
-        printf '    boot_dev="/dev/mmcblk${mmcdev}p${rootvol}"\n'
-        printf '    ubi_args="ubi.fm_autoconvert=1"\n'
-        printf 'fi\n'
-        printf 'dm_table="vroot,%s,,ro,0 %s verity 1 ${boot_dev} ${boot_dev} %s %s %s %s %s %s %s 0"\n' \
-            ${UUID} ${DATA_SECT} ${DATA_BLOCK_SIZE} ${HASH_BLOCK_SIZE} \
-            ${DATA_BLOCKS} ${HASH_BLOCK} ${HASH_ALGORITHM} ${ROOT_HASH} ${SALT}
-        printf 'setenv bootargs "${bootargs} ${IMAGE_BOOTSTR} ${ubi_args} dm-mod.create=\\"${dm_table}\\" '
+        if [ -n "${nand}" ]; then
+            # mmcdev is unset by u-boot when booting from NAND (see set_bootside())
+            printf 'if test -z "${mmcdev}"; then\n'
+            printf '    boot_dev="/dev/ubiblock0_${bootvol}"\n'
+            printf '    ubi_args="ubi.fm_autoconvert=1 ubi.mtd=ubi,0,0,0,1 ubi.block=0,${bootvol}"\n'
+            printf 'else\n'
+            printf '    boot_dev="/dev/mmcblk${mmcdev}p${rootvol}"\n'
+            printf '    ubi_args="ubi.fm_autoconvert=1"\n'
+            printf 'fi\n'
+        else
+            printf 'boot_dev="/dev/mmcblk${mmcdev}p${rootvol}"\n'
+        fi
+        printf 'dm_table="%s"\n' "$(verity_table '${boot_dev}')"
+        printf 'setenv bootargs "${bootargs} ${IMAGE_BOOTSTR}%s dm-mod.create=\\"${dm_table}\\" ' "${ubi_arg}"
         printf 'dm-mod.waitfor=${boot_dev} root=/dev/dm-0 rootwait rootfstype=%s ro"\n' \
             ${type%%-*}
     } > ${output}.scr
 
     ln -sf ${output}.scr ${output_link}.scr
+
+    # The same command line for boot flows without the boot script (the SPL
+    # falcon boot, which puts it in /chosen/bootargs). The MMC device is the
+    # only thing it can not know, ${rootdev} is replaced by whoever sets the
+    # command line, along with ${bootside}.
+    {
+        printf '%s' "${IMAGE_BOOTSTR}"
+        [ -z "${nand}" ] || printf ' ubi.fm_autoconvert=1'
+        printf ' dm-mod.create="%s" ' "$(verity_table '${rootdev}')"
+        printf 'dm-mod.waitfor=${rootdev} root=/dev/dm-0 rootwait rootfstype=%s ro\n' \
+            ${type%%-*}
+    } > ${output}.bootargs
+
+    ln -sf ${output}.bootargs ${output_link}.bootargs
 }
 
 IMAGE_TYPES += "verity"

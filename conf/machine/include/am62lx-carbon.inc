@@ -41,6 +41,8 @@ KERNEL_IMAGETYPES = "Image"
 IMAGE_BOOT_FILES = "${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} tiboot3.bin uboot.env prov_data.tar.gz_sign_enc.bin"
 SWUPDATE_IMAGES = "${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} tiboot3.bin uboot.env prov_data.tar.gz_sign_enc.bin"
 
+require conf/machine/include/summit-signing-keys.inc
+
 SIG_SUPPORT_PATH ?= "${SUMMIT_SOM_KEYS_DIR}/carbon"
 SIG_KEY_PATH_LOCAL = "${SIG_SUPPORT_PATH}"
 CLOUD_HSM_REQUIRED_ROLES = "KEY FIT UPDATE"

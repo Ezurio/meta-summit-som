@@ -40,7 +40,7 @@ ATF_MACHINE_NAME ?= "${@bb.utils.contains('MACHINE_FEATURES', 'optee', "bl31-${A
 EXTRA_OEMAKE += " \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', "TEE=${STAGING_LIBDIR}/firmware/tee-pager_v2.bin", '', d)} \
     BL31=${DEPLOY_DIR_IMAGE}/${ATF_MACHINE_NAME} \
-    BINMAN_INDIRS=${DEPLOY_DIR_IMAGE} \
+    'BINMAN_INDIRS=${DEPLOY_DIR_IMAGE} ${SIG_KEY_PATH}' \
     BINMAN_VERBOSE=3 \
     KEY_PATH=${UBOOT_SIGN_KEYDIR}/${UBOOT_SIGN_KEYNAME}.key \
     "
