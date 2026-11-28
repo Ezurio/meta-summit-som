@@ -14,6 +14,7 @@ SUMMIT_PROV_IMX_SIGNER = "${@';'.join(( \
     'token_label=' + summit_key_provider_token_label(d.getVar('HSM_AHAB_KEY_ID')), \
     'key_label=' + summit_key_provider_key_label(d.getVar('HSM_AHAB_KEY_ID')), \
     'user_pin=unused'))}"
+SUMMIT_PROV_IMX_SIGNER2:mx95-generic-bsp = "${@summit_key_provider_spsdk_signer(d, d.getVar('HSM_AHAB_PQC_KEY_ID'))}"
 
 python () {
     if d.getVar('CLOUD_HSM_BACKEND'):

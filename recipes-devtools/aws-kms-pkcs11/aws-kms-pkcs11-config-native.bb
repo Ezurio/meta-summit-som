@@ -15,6 +15,7 @@ do_install[vardeps] += "\
     AWS_KMS_IMG_KEY_ARN \
     AWS_KMS_FIT_KEY_ARN \
     AWS_KMS_AHAB_KEY_ARN \
+    AWS_KMS_AHAB_PQC_KEY_ARN \
     AWS_KMS_UPDATE_KEY_ARN \
     "
 
@@ -27,6 +28,7 @@ python do_install() {
         'AWS_KMS_IMG_KEY_ARN',
         'AWS_KMS_FIT_KEY_ARN',
         'AWS_KMS_AHAB_KEY_ARN',
+        'AWS_KMS_AHAB_PQC_KEY_ARN',
         'AWS_KMS_UPDATE_KEY_ARN',
     )
     arns = sorted(set(filter(None, (d.getVar(v) or '' for v in arn_vars))))

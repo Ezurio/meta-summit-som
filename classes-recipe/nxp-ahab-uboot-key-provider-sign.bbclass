@@ -49,12 +49,28 @@ do_sign_boot_image_key_provider() {
     fi
     SIGNER_CFG="type=pkcs11;so_path=${PKCS11_SO};token_label=${AHAB_TOKEN};key_label=${AHAB_KEY_LABEL};user_pin=unused"
 
-    # Prepare the signing YAML: set family, rewrite signer line to use the
+    # signer_#2 is the post-quantum (ML-DSA) signature of a V2 container, signed
+    # by the optional AHAB PQC role. Only the i.MX95 family has one, and SPSDK ignores
+    # it on the others, so a config can be shared with them.
+    SIGNER2_SED=""
+    if [ "${SPSDK_AHAB_PQC}" != "1" ]; then
+        SIGNER2_SED="/^ *signer_#2:/d"
+    elif grep -q '^ *signer_#2:' "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml"; then
+        PQC_TOKEN="${@summit_key_provider_token_label(d.getVar('HSM_AHAB_PQC_KEY_ID'))}"
+        PQC_KEY_LABEL="${@summit_key_provider_key_label(d.getVar('HSM_AHAB_PQC_KEY_ID'))}"
+        if [ -z "$PQC_TOKEN" ]; then
+            bbfatal "spsdk_ahab.yaml has signer_#2 but the ${CLOUD_HSM_BACKEND} backend did not provide an AHAB PQC key"
+        fi
+        SIGNER2_SED="s|^ *signer_#2:.*|signer_#2: type=pkcs11;so_path=${PKCS11_SO};token_label=${PQC_TOKEN};key_label=${PQC_KEY_LABEL};user_pin=unused|"
+    fi
+
+    # Prepare the signing YAML: set family, rewrite the signer lines to use the
     # PKCS#11 signature provider, and absolutize certificate paths.
     AHAB_SIGN_YAML="${B}/spsdk_ahab_key_provider.yaml"
     sed -e "s|^ *family:.*|family: ${SPSDK_FAMILY}|" \
         -e "s|^ *signer:.*|signer: ${SIGNER_CFG}|" \
-        -e "/srk_array/,/^[^ #]/{s|- \([^/][^ ]*\.pem\)|- ${SIG_SUPPORT_PATH}/crts/\1|}" \
+        ${SIGNER2_SED:+-e "${SIGNER2_SED}"} \
+        -e "/srk_array/,/^[^ #]/{s#- \([^/][^ ]*\.\(pem\|pub\)\)#- ${SIG_SUPPORT_PATH}/crts/\1#}" \
         "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml" > "${AHAB_SIGN_YAML}"
 
     bbnote "AHAB signing flash.bin for ${SPSDK_FAMILY} via SPSDK PKCS#11 provider"

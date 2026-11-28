@@ -1,0 +1,62 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Thu, 26 Nov 2026 21:30:00 -0500
+Subject: [PATCH] pkcs11: add ML-DSA support
+
+Sign with CKM_ML_DSA for ML-DSA keys, as AHAB containers need the
+post-quantum second signature. ML-DSA signs the message itself, so it is
+not pre-hashed, and the signature length follows CKA_PARAMETER_SET.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate [OE-specific]
+---
+--- a/spsdk_pkcs11/provider.py
++++ b/spsdk_pkcs11/provider.py
+@@ -21,6 +21,10 @@
+ import pkcs11
+ 
+ 
++# FIPS 204 signature sizes by CKA_PARAMETER_SET (ML-DSA-44, -65, -87)
++ML_DSA_SIGNATURE_LENGTHS = {1: 2420, 2: 3309, 3: 4627}
++
++
+ # pylint: disable=too-many-arguments,too-many-instance-attributes,too-many-positional-arguments
+ class PKCS11SP(SignatureProvider):
+     """Signature Provider using a PKCS#11 interface."""
+@@ -122,6 +126,11 @@
+         if key.key_type == pkcs11.KeyType.EC:
+             ec_params = ECDomainParameters.load(key[pkcs11.Attribute.EC_PARAMS])
+             return ec_params.key_size
++        if key.key_type == pkcs11.KeyType.ML_DSA:
++            try:
++                return ML_DSA_SIGNATURE_LENGTHS[int(key[pkcs11.Attribute.PARAMETER_SET])]
++            except (KeyError, pkcs11.PKCS11Error) as e:
++                raise SPSDKError(f"Unsupported ML-DSA parameter set: {e}") from e
+         raise SPSDKError(f"Unsupported KeyType: {key.key_type}")
+ 
+     @classmethod
+@@ -154,6 +163,15 @@
+                     f"Could not find Private key with label={self.key_label}, id={self.key_id!r}"
+                 )
+ 
++            if key.key_type == pkcs11.KeyType.ML_DSA:
++                # ML-DSA signs the message itself, it is not pre-hashed
++                try:
++                    return key.sign(data, mechanism=pkcs11.Mechanism.ML_DSA)  # type: ignore[attr-defined]
++                except (pkcs11.PKCS11Error, RuntimeError) as e:
++                    raise SPSDKError(
++                        f"Problem with PKCS#11 signing: {e.__class__.__name__} {e}"
++                    ) from e
++
+             # some HSMs don't offer signing with hashing in one go, thus we pre-hash the data
+             hash_alg = self._get_hash_alg(key=key)
+             digest = get_hash(data=data, algorithm=hash_alg)
+@@ -202,6 +220,8 @@
+                 return self._get_key_length(key=key)
+             if key.key_type == pkcs11.KeyType.EC:
+                 return self._get_key_length(key=key) * 2
++            if key.key_type == pkcs11.KeyType.ML_DSA:
++                return self._get_key_length(key=key)
+         raise SPSDKError(f"Unsupported KeyType: {key.key_type}")
+ 
+     def verify_public_key(self, public_key: PublicKey) -> bool:
