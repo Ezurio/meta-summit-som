@@ -14,7 +14,8 @@ SRC_URI = "\
     file://0005-Makefile-honor-CC-and-CXX-from-environment.patch \
     file://0006-Makefile-honor-CXXFLAGS-and-LDFLAGS.patch \
     file://0007-aws_kms_pkcs11-zero-init-sessions.patch \
-    file://0008-aws_kms_pkcs11-finalize-at-exit.patch \
+    file://0008-aws_kms_pkcs11-harden-signing-reliability.patch \
+    file://0009-aws_kms_pkcs11-keep-process-global-state-alive.patch \
     file://aws-kms-pkcs11-openssl.cnf \
     "
 

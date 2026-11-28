@@ -1,0 +1,116 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: harden signing against transient AWS failures
+
+The AWS SDK defaults to a one-second connection timeout and three attempts.
+Secure image signing intermittently times out while fetching public keys or
+generating signatures, failing the entire build after earlier KMS operations
+have already succeeded.
+
+Bound each request to five seconds and use three SDK attempts.  Retry transient
+GetPublicKey and Sign failures twice more at the operation boundary, using a
+fresh KMS client so a stale connection pool is not reused.  This limits each
+operation to nine underlying requests and about 45 seconds of request time.
+
+Explicitly classify REQUEST_TIMEOUT as transient because AWS SDK 1.11.929's
+CRT HTTP client reports its request timer through a client-error path that
+incorrectly marks this error non-retryable.  KMS GetPublicKey and Sign have no
+persistent side effects, making repeated requests safe.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Pending
+---
+--- a/aws_kms_pkcs11.cpp
++++ b/aws_kms_pkcs11.cpp
+@@ -1091,7 +1091,8 @@
+     Aws::Client::ClientConfiguration awsConfig = create_aws_config(slot.GetAwsRegion());
+ 
+-    Aws::KMS::KMSClient kms(awsConfig);
+-    Aws::KMS::Model::SignOutcome res = kms.Sign(req);
++    auto res = execute_kms_operation_with_retries(
++        awsConfig, "signing",
++        [&req](Aws::KMS::KMSClient& kms) { return kms.Sign(req); });
+     if (!res.IsSuccess()) {
+         debug("Error signing: %s", res.GetError().GetMessage().c_str());
+         return CKR_FUNCTION_FAILED;
+--- a/aws_kms_slot.cpp
++++ b/aws_kms_slot.cpp
+@@ -38,9 +38,10 @@
+     Aws::Client::ClientConfiguration awsConfig = create_aws_config(this->aws_region);
+-    Aws::KMS::KMSClient kms(awsConfig);
+     Aws::KMS::Model::GetPublicKeyRequest req;
+ 
+     debug("Getting public key for key %s", this->kms_key_id.c_str());
+     req.SetKeyId(this->kms_key_id);
+-    Aws::KMS::Model::GetPublicKeyOutcome res = kms.GetPublicKey(req);
++    auto res = execute_kms_operation_with_retries(
++        awsConfig, "public-key retrieval",
++        [&req](Aws::KMS::KMSClient& kms) { return kms.GetPublicKey(req); });
+     if (!res.IsSuccess()) {
+         debug("Got error from AWS fetching public key for key id %s: %s", this->kms_key_id.c_str(), res.GetError().GetMessage().c_str());
+--- a/util.h
++++ b/util.h
+@@ -1,2 +1,43 @@
++#pragma once
++
+ #include <aws/core/Aws.h>
++#include <aws/kms/KMSClient.h>
++#include <chrono>
++#include <thread>
++
++#include "debug.h"
++
+ Aws::Client::ClientConfiguration create_aws_config(std::string region);
++
++constexpr unsigned int KMS_OPERATION_MAX_ATTEMPTS = 3;
++constexpr unsigned int KMS_RETRY_DELAY_MS = 250;
++
++inline bool is_retryable_kms_error(const Aws::KMS::KMSError& error) {
++    // CRT request timeouts are incorrectly marked non-retryable by
++    // AWSProtocolClient in AWS SDK 1.11.929.
++    return error.ShouldRetry() ||
++           error.GetErrorType() == Aws::KMS::KMSErrors::REQUEST_TIMEOUT;
++}
++
++template <typename Operation>
++auto execute_kms_operation_with_retries(
++    const Aws::Client::ClientConfiguration& config,
++    const char* operation_name,
++    Operation operation) {
++    Aws::KMS::KMSClient kms(config);
++    auto outcome = operation(kms);
++    for (unsigned int attempt = 2;
++         !outcome.IsSuccess() && is_retryable_kms_error(outcome.GetError()) &&
++             attempt <= KMS_OPERATION_MAX_ATTEMPTS;
++         attempt++) {
++        const unsigned int delay_ms = KMS_RETRY_DELAY_MS * (attempt - 1);
++        debug("Retryable KMS %s error: %s; retrying attempt %u of %u in %u ms",
++              operation_name, outcome.GetError().GetMessage().c_str(), attempt,
++              KMS_OPERATION_MAX_ATTEMPTS, delay_ms);
++        std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
++
++        Aws::KMS::KMSClient retry_kms(config);
++        outcome = operation(retry_kms);
++    }
++    return outcome;
++}
+--- a/util.cpp
++++ b/util.cpp
+@@ -6,10 +6,16 @@
+ 
+ #include <aws/core/Aws.h>
+ #include <aws/core/client/ClientConfiguration.h>
++#include <aws/core/client/RetryStrategy.h>
+ 
+ Aws::Client::ClientConfiguration create_aws_config(std::string region) {
+     Aws::Client::ClientConfiguration awsConfig;
+ 
++    awsConfig.requestTimeoutMs = 5000;
++    awsConfig.connectTimeoutMs = 5000;
++    awsConfig.retryStrategy =
++        Aws::MakeShared<Aws::Client::StandardRetryStrategy>("aws-kms-pkcs11", 3);
++
+ #ifdef AWS_SDK_USE_SYSTEM_PROXY
+     awsConfig.allowSystemProxy = true;
+ #endif

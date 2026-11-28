@@ -1,0 +1,416 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: keep process-global state alive
+
+The module initializes the AWS SDK once per process and intentionally never
+shuts it down.  C_Finalize nevertheless frees OpenSSL and module state while
+AWS-owned state can still reference it.  This races process teardown and causes
+intermittent libcrypto segmentation faults and double-free aborts after
+successful operations.
+
+Keep the module and its process-global state loaded until the OS reclaims the
+process.  Make C_Finalize a logical transition and reuse the retained state on
+the next C_Initialize, preserving the PKCS#11 initialize/finalize contract.
+Initialization failures still clean partial module state.  The signing tools
+are short-lived command-line programs, so the retained allocation is bounded
+by process lifetime.
+
+Track every opened session so finalization can release it, and reject stale
+handles before dereferencing them.  Gate slot, token, mechanism, and session
+operations while Cryptoki is logically uninitialized.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Pending
+---
+diff --git a/Makefile b/Makefile
+index 74b9e03..50177d4 100644
+--- a/Makefile
++++ b/Makefile
+@@ -188,7 +188,7 @@ aws_kms_pkcs11_test: aws_kms_pkcs11_test.c aws_kms_pkcs11.so
+
+ aws_kms_pkcs11.so: aws_kms_pkcs11.cpp unsupported.cpp aws_kms_slot.cpp debug.cpp util.cpp attributes.cpp certificates.cpp
+ 	$(CXX) -shared -fPIC -Wall -I$(AWS_SDK_PATH)/include $(PKCS11_INC) $(JSON_C_INC) $(PROXY_CFLAGS) -fno-exceptions -std=c++17 $(CXXFLAGS) $(SRC) \
+-	    -o aws_kms_pkcs11.so $(LDFLAGS) $(STATIC_LIBS) $(LIBS) -lcrypto -ljson-c -lcurl -lz
++	    -o aws_kms_pkcs11.so $(LDFLAGS) -Wl,-z,nodelete $(STATIC_LIBS) $(LIBS) -lcrypto -ljson-c -lcurl -lz
+
+ install: aws_kms_pkcs11.so
+ 	mkdir -p $(DESTDIR)$(PKCS11_MOD_PATH)
+diff --git a/aws_kms_pkcs11.cpp b/aws_kms_pkcs11.cpp
+index cbcb5df..d64b7f9 100644
+--- a/aws_kms_pkcs11.cpp
++++ b/aws_kms_pkcs11.cpp
+@@ -70,14 +70,33 @@ typedef struct _session {
+ // PKCS#11 init state for this process. A second C_Initialize without an
+ // intervening C_Finalize must return CKR_CRYPTOKI_ALREADY_INITIALIZED.
+ static bool g_pkcs11_initialized = false;
++static bool g_pkcs11_state_ready = false;
++static void C_Finalize_Inner();
+ // The AWS SDK is process-global, is not idempotent / has no "is initialized"
+ // query, and is not safely re-initializable (aws-sdk-cpp #1093, #2119, #2699).
+ // Initialize it exactly once per process via std::call_once (thread-safe) and
+ // intentionally never shut it down (#2464); see C_Finalize_Inner.
+ static std::once_flag g_aws_init_once;
++static std::recursive_mutex g_pkcs11_mutex;
+ static vector<AwsKmsSlot>* slots = NULL;
+ static vector<CkSession*>* active_sessions = NULL;
+
++static bool is_active_session(CkSession* session) {
++    return session != NULL && active_sessions != NULL &&
++           std::find(active_sessions->begin(), active_sessions->end(), session) != active_sessions->end();
++}
++
++static void free_session(CkSession* session) {
++    if (session->find_objects_template != NULL) {
++        for (CK_ULONG i = 0; i < session->find_objects_template_count; i++) {
++            free(session->find_objects_template[i].pValue);
++        }
++        free(session->find_objects_template);
++    }
++    free(session->sign_buffer);
++    free(session);
++}
++
+ static CK_RV load_config(json_object** config) {
+     vector<string> config_paths;
+     config_paths.push_back("/etc/aws-kms-pkcs11/config.json");
+@@ -147,9 +166,15 @@ static CK_RV load_config(json_object** config) {
+ }
+
+ CK_RV C_Initialize(CK_VOID_PTR pInitArgs) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
+     if (g_pkcs11_initialized) {
+         return CKR_CRYPTOKI_ALREADY_INITIALIZED;
+     }
++    if (g_pkcs11_state_ready) {
++        g_pkcs11_initialized = true;
++        debug("Reusing process-global PKCS#11 provider state.");
++        return CKR_OK;
++    }
+     OsslDefaultCtxGuard::Init();
+     OsslDefaultCtxGuard ctx_guard; // RAII: use a default OpenSSL context
+
+@@ -322,8 +347,9 @@ CK_RV C_Initialize(CK_VOID_PTR pInitArgs) {
+     }
+
+     if (result != CKR_OK) {
+-        C_Finalize(NULL_PTR);
++        C_Finalize_Inner();
+     } else {
++        g_pkcs11_state_ready = true;
+         g_pkcs11_initialized = true;
+     }
+     return result;
+@@ -360,14 +386,21 @@ static void C_Finalize_Inner() {
+ }
+
+ CK_RV C_Finalize(CK_VOID_PTR pReserved) {
+-    debug("Cleaning PKCS#11 provider.");
+-    // Do most of the finalize inside this inner function which has the Ossl context guar, so that we can
+-    // call Fini() here to ensure we do not currently hold the guard as it is freed.
+-    C_Finalize_Inner();
+-    OsslDefaultCtxGuard::Fini();
+-    // PKCS#11 may be re-initialized after this; the AWS SDK is not torn down
+-    // (see C_Finalize_Inner) and stays up for the life of the process.
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
++    if (active_sessions != NULL) {
++        for (CkSession* session : *active_sessions) {
++            free_session(session);
++        }
++        active_sessions->clear();
++    }
+     g_pkcs11_initialized = false;
++    // The AWS SDK and OpenSSL context are process-global. Partial teardown
++    // races SDK-owned state with host OpenSSL cleanup, so retain module state
++    // for reuse by a later C_Initialize or reclamation at process exit.
++    debug("Keeping process-global PKCS#11 provider state alive.");
+     return CKR_OK;
+ }
+
+@@ -382,6 +415,10 @@ CK_RV C_GetInfo(CK_INFO_PTR pInfo) {
+ }
+
+ CK_RV C_GetSlotList(CK_BBOOL tokenPresent, CK_SLOT_ID_PTR pSlotList, CK_ULONG_PTR pulCount) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     if (pulCount == NULL_PTR) {
+         return CKR_ARGUMENTS_BAD;
+     }
+@@ -398,6 +435,10 @@ CK_RV C_GetSlotList(CK_BBOOL tokenPresent, CK_SLOT_ID_PTR pSlotList, CK_ULONG_PT
+ }
+
+ CK_RV C_GetSlotInfo(CK_SLOT_ID slotID, CK_SLOT_INFO_PTR pInfo) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     if (slotID < 0 || slotID >= slots->size()) {
+         return CKR_SLOT_ID_INVALID;
+     }
+@@ -411,6 +452,10 @@ CK_RV C_GetSlotInfo(CK_SLOT_ID slotID, CK_SLOT_INFO_PTR pInfo) {
+ }
+
+ CK_RV C_GetTokenInfo(CK_SLOT_ID slotID, CK_TOKEN_INFO_PTR pInfo) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     if (slotID < 0 || slotID >= slots->size()) {
+         return CKR_SLOT_ID_INVALID;
+     }
+@@ -446,14 +491,32 @@ CK_RV C_GetTokenInfo(CK_SLOT_ID slotID, CK_TOKEN_INFO_PTR pInfo) {
+ }
+
+ CK_RV C_Login(CK_SESSION_HANDLE hSession, CK_USER_TYPE userType, CK_UTF8CHAR_PTR pPin, CK_ULONG ulPinLen) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
++    if (!is_active_session((CkSession*)hSession)) {
++        return CKR_SESSION_HANDLE_INVALID;
++    }
+     return CKR_OK;
+ }
+
+ CK_RV C_Logout(CK_SESSION_HANDLE hSession) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
++    if (!is_active_session((CkSession*)hSession)) {
++        return CKR_SESSION_HANDLE_INVALID;
++    }
+     return CKR_OK;
+ }
+
+ CK_RV C_OpenSession(CK_SLOT_ID slotID, CK_FLAGS flags, CK_VOID_PTR pApplication, CK_NOTIFY notify, CK_SESSION_HANDLE_PTR phSession) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     if (slotID < 0 || slotID >= slots->size()) {
+         return CKR_SLOT_ID_INVALID;
+     }
+@@ -469,13 +532,18 @@ CK_RV C_OpenSession(CK_SLOT_ID slotID, CK_FLAGS flags, CK_VOID_PTR pApplication,
+     session->sign_buffer_cap = 0;
+     session->slot_id = slotID;
+
++    active_sessions->push_back(session);
+     *phSession = (CK_SESSION_HANDLE)session;
+     return CKR_OK;
+ }
+
+ CK_RV C_CloseSession(CK_SESSION_HANDLE hSession) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+     if (active_sessions != NULL) {
+@@ -484,31 +552,37 @@ CK_RV C_CloseSession(CK_SESSION_HANDLE hSession) {
+             active_sessions->end()
+         );
+     }
+-    if (session->sign_buffer != NULL) { free(session->sign_buffer); session->sign_buffer = NULL; }
+-    free(session);
++    free_session(session);
+     return CKR_OK;
+ }
+
+ CK_RV C_CloseAllSessions(CK_SLOT_ID slotID) {
+-    if (active_sessions == NULL) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
+         return CKR_CRYPTOKI_NOT_INITIALIZED;
+     }
++    if (slotID >= slots->size()) {
++        return CKR_SLOT_ID_INVALID;
++    }
+     for (auto it = active_sessions->begin(); it != active_sessions->end(); ) {
+         CkSession *session = *it;
+         if (session->slot_id == slotID) {
+-            if (session->sign_buffer != NULL) { free(session->sign_buffer); session->sign_buffer = NULL; }
+-            free(session);
++            free_session(session);
+             it = active_sessions->erase(it);
+         } else {
+             it++;
+         }
+     }
+-    return CKR_FUNCTION_FAILED;
++    return CKR_OK;
+ }
+
+ CK_RV C_GetSessionInfo(CK_SESSION_HANDLE hSession, CK_SESSION_INFO_PTR pInfo) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+     memset(pInfo, 0, sizeof(*pInfo));
+@@ -519,6 +593,10 @@ CK_RV C_GetSessionInfo(CK_SESSION_HANDLE hSession, CK_SESSION_INFO_PTR pInfo) {
+ }
+
+ CK_RV C_GetMechanismInfo(CK_SLOT_ID slotID, CK_MECHANISM_TYPE type, CK_MECHANISM_INFO_PTR pInfo) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     OsslDefaultCtxGuard ctx_guard; // RAII: use a default OpenSSL context
+
+     if (pInfo == NULL) {
+@@ -590,6 +668,10 @@ CK_RV C_GetMechanismInfo(CK_SLOT_ID slotID, CK_MECHANISM_TYPE type, CK_MECHANISM
+ }
+
+ CK_RV C_GetMechanismList(CK_SLOT_ID slotID, CK_MECHANISM_TYPE_PTR pMechanismList, CK_ULONG_PTR pulCount) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     if (pulCount == NULL_PTR) {
+         return CKR_ARGUMENTS_BAD;
+     }
+@@ -615,8 +697,12 @@ CK_RV C_GetMechanismList(CK_SLOT_ID slotID, CK_MECHANISM_TYPE_PTR pMechanismList
+ }
+
+ CK_RV C_FindObjectsInit(CK_SESSION_HANDLE hSession, CK_ATTRIBUTE_PTR pTemplate, CK_ULONG ulCount) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+
+@@ -703,10 +789,14 @@ static CK_BBOOL matches_template(CkSession* session, AwsKmsSlot& slot, CK_OBJECT
+ }
+
+ CK_RV C_FindObjects(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE_PTR phObject, CK_ULONG ulMaxObjectCount, CK_ULONG_PTR pulObjectCount) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     OsslDefaultCtxGuard ctx_guard; // RAII: use a default OpenSSL context
+
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+     AwsKmsSlot& slot = slots->at(session->slot_id);
+@@ -732,8 +822,12 @@ CK_RV C_FindObjects(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE_PTR phObject, C
+ }
+
+ CK_RV C_FindObjectsFinal(CK_SESSION_HANDLE hSession) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+
+@@ -749,10 +843,14 @@ CK_RV C_FindObjectsFinal(CK_SESSION_HANDLE hSession) {
+ }
+
+ CK_RV C_GetAttributeValue(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE hObject, CK_ATTRIBUTE_PTR pTemplate, CK_ULONG ulCount) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     OsslDefaultCtxGuard ctx_guard; // RAII: use a default OpenSSL context
+
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+     if (pTemplate == NULL_PTR) {
+@@ -791,8 +889,12 @@ CK_RV C_GetAttributeValue(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE hObject,
+ }
+
+ CK_RV C_SignInit(CK_SESSION_HANDLE hSession, CK_MECHANISM_PTR pMechanism, CK_OBJECT_HANDLE hKey) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+     if (pMechanism == NULL_PTR) {
+@@ -827,8 +929,12 @@ CK_RV C_SignInit(CK_SESSION_HANDLE hSession, CK_MECHANISM_PTR pMechanism, CK_OBJ
+ #define SIGN_BUFFER_MAX 4096UL
+
+ CK_RV C_SignUpdate(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pPart, CK_ULONG ulPartLen) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+     if (pPart == NULL_PTR && ulPartLen > 0) {
+@@ -864,8 +970,12 @@ CK_RV C_SignUpdate(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pPart, CK_ULONG ulPar
+ }
+
+ CK_RV C_SignFinal(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pSignature, CK_ULONG_PTR pulSignatureLen) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+     if (pulSignatureLen == NULL_PTR) {
+@@ -910,10 +1020,14 @@ static CK_BBOOL has_prefix(CK_BYTE_PTR pData, CK_ULONG ulDataLen, const unsigned
+ }
+
+ CK_RV C_Sign(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pData, CK_ULONG ulDataLen, CK_BYTE_PTR pSignature, CK_ULONG_PTR pulSignatureLen) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
+     OsslDefaultCtxGuard ctx_guard; // RAII: use a default OpenSSL context
+
++    if (!g_pkcs11_initialized) {
++        return CKR_CRYPTOKI_NOT_INITIALIZED;
++    }
+     CkSession *session = (CkSession*)hSession;
+-    if (session == NULL) {
++    if (!is_active_session(session)) {
+         return CKR_SESSION_HANDLE_INVALID;
+     }
+
+diff --git a/openssl_compat.h b/openssl_compat.h
+index 9624b4a..ef637d6 100644
+--- a/openssl_compat.h
++++ b/openssl_compat.h
+@@ -26,7 +26,7 @@
+ // Call Init() once at startup and Fini() once at shutdown.
+ class OsslDefaultCtxGuard {
+ public:
+-    static void Init() { ctx_ = OSSL_LIB_CTX_new(); }
++    static void Init() { if (ctx_ == nullptr) ctx_ = OSSL_LIB_CTX_new(); }
+     static void Fini() { OSSL_LIB_CTX_free(ctx_); ctx_ = nullptr; }
+
+     OsslDefaultCtxGuard() {
