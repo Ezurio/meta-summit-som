@@ -24,8 +24,11 @@ from pathlib import Path
 # initialised, so this has to happen before importing anything that loads it.
 os.environ["OPENSSL_CONF"] = os.devnull
 
+from spsdk.image.hab.commands.cmd_auth_data import CmdDecryptData  # noqa: E0401,E402
+from spsdk.image.hab.commands.cmd_install_key import CmdInstallSecretKey  # noqa: E0401,E402
 from spsdk.image.hab.commands.commands import ImageBlock  # noqa: E0401,E402
 from spsdk.image.hab.segments.seg_csf import HabSegmentCSF  # noqa: E0401,E402
+from spsdk.image.hab.utils import aead_nonce_len  # noqa: E0401,E402
 from spsdk.utils.config import Config  # noqa: E0401,E402
 
 # i.MX8M binman reserves 0x2000 bytes for the generated IVT plus CSF.  The
@@ -77,6 +80,33 @@ def parse_args() -> argparse.Namespace:
         type=lambda value: int(value, 0),
         help="Load address of the first byte in --input",
     )
+    parser.add_argument(
+        "--block",
+        action="append",
+        default=[],
+        type=lambda value: tuple(int(part, 0) for part in value.split(":")),
+        metavar="ADDRESS:OFFSET:SIZE",
+        help="Part of --input to authenticate, at the address it is loaded to,"
+        " repeatable; the whole input at --address by default",
+    )
+    parser.add_argument(
+        "--encrypt-block",
+        action="append",
+        default=[],
+        type=lambda value: tuple(int(part, 0) for part in value.split(":")),
+        metavar="ADDRESS:OFFSET:SIZE",
+        help="Part of --input to encrypt, at the address it is loaded to, repeatable;"
+        " the config needs the SecretKey and Decrypt commands",
+    )
+    parser.add_argument(
+        "--dek-blob-address",
+        type=lambda value: int(value, 0),
+        help="Address the DEK blob of the SecretKey command is loaded to",
+    )
+    parser.add_argument(
+        "--encrypted-output",
+        help="Where to write the encrypted --encrypt-block data, one after the other",
+    )
     return parser.parse_args()
 
 
@@ -102,10 +132,30 @@ def main() -> None:
     payload = Path(args.input).read_bytes()
 
     csf = HabSegmentCSF.load_from_config(config)
+    blocks = args.block or [(args.address, 0, len(payload))]
+    # SPSDK takes the data of a block from its address, relative to the base
+    covered = blocks + args.encrypt_block
+    base = min(address for address, _, _ in covered)
+    image = bytearray(max(address + size for address, _, size in covered) - base)
+    for address, start, size in covered:
+        image[address - base : address - base + size] = payload[start : start + size]
+    if args.encrypt_block:
+        if args.dek_blob_address is None or not args.encrypted_output:
+            raise SystemExit("error: --encrypt-block needs --dek-blob-address and --encrypted-output")
+        secret_key = next(cmd for cmd in csf.commands if isinstance(cmd, CmdInstallSecretKey))
+        secret_key.cmd_data_location = args.dek_blob_address
+        # The nonce length follows the size of the encrypted data, as CST does
+        decrypt = next(cmd for cmd in csf.commands if isinstance(cmd, CmdDecryptData))
+        decrypt.nonce = os.urandom(aead_nonce_len(sum(size for _, _, size in args.encrypt_block)))
+        encrypted = csf.encrypt(
+            bytes(image),
+            [ImageBlock(base_address=address, start=address - base, size=size) for address, _, size in args.encrypt_block],
+        )
+        Path(args.encrypted_output).write_bytes(encrypted)
     csf.update_signature(
-        image_data=payload,
-        blocks=[ImageBlock(base_address=args.address, start=0, size=len(payload))],
-        base_data_address=args.address,
+        image_data=bytes(image),
+        blocks=[ImageBlock(base_address=address, start=address - base, size=size) for address, _, size in blocks],
+        base_data_address=base,
     )
     # SPSDK's HAB segment includes a 0x2000-byte CSF reservation. The i.MX8M
     # binman layout already contributes a 0x20-byte IVT, so retain the

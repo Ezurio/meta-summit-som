@@ -10,6 +10,7 @@ SRC_URI[sha256sum] = "fd31fc92cbd9b186d5c6f3c8a66513a2485bf6da08feabfb26f6298415
 SRC_URI += " \
     file://0002-ignore-import-errors.patch \
     file://spsdk_hab4_sign.py \
+    file://spsdk_kernel_fit_sign.py \
 "
 
 # spsdk uses setuptools with setuptools_scm for version; the PyPI sdist includes
@@ -56,4 +57,6 @@ DEPENDS += "\
 do_install:append() {
     install -Dm 0755 "${UNPACKDIR}/spsdk_hab4_sign.py" \
         "${D}${bindir}/spsdk-hab4-sign.py"
+    install -Dm 0755 "${UNPACKDIR}/spsdk_kernel_fit_sign.py" \
+        "${D}${bindir}/spsdk-kernel-fit-sign.py"
 }
