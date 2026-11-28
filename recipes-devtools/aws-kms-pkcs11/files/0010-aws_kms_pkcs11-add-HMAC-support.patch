@@ -1,0 +1,376 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sat, 28 Nov 2026 18:40:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: add HMAC key support via KMS GenerateMac
+
+AWS KMS symmetric keys cannot be exported, but an HMAC key can be used to
+derive stable secrets without ever leaving KMS.  Expose a KMS HMAC key
+(HMAC_224/256/384/512) as a non-extractable CKO_SECRET_KEY of type
+CKK_GENERIC_SECRET with CKA_SIGN set, and implement CKM_SHA224_HMAC,
+CKM_SHA256_HMAC, CKM_SHA384_HMAC and CKM_SHA512_HMAC with kms:GenerateMac.
+
+GetPublicKey fails for HMAC keys, so the slot falls back to DescribeKey to
+detect them.  The mechanism has to match the key size, and the message is
+limited to the 4096 bytes of the streaming sign buffer.  The RSA, ECDSA and
+ML-DSA paths are unchanged.  The role needs kms:DescribeKey and
+kms:GenerateMac on the key.
+
+Upstream-Status: Inappropriate [OE-specific]
+---
+diff --git a/attributes.cpp b/attributes.cpp
+index 436aa77..b0213e9 100644
+--- a/attributes.cpp
++++ b/attributes.cpp
+@@ -121,7 +121,48 @@ CK_RV getCommonAttributeValue(AwsKmsSlot& slot, CK_ATTRIBUTE_TYPE attr, CK_VOID_
+     return CKR_OK;
+ }
+ 
++// A KMS HMAC key is a non-extractable secret key that can only sign (MAC).
++static CK_RV getHmacKeyAttributeValue(AwsKmsSlot& slot, CK_ATTRIBUTE_TYPE attr, CK_VOID_PTR pValue, CK_ULONG_PTR pulValueLen) {
++    switch (attr) {
++        case CKA_CLASS: {
++            CK_OBJECT_CLASS obj_class = CKO_SECRET_KEY;
++            return copyAttribute(pValue, pulValueLen, &obj_class, sizeof(CK_OBJECT_CLASS));
++        }
++
++        case CKA_KEY_TYPE: {
++            CK_KEY_TYPE key_type = CKK_GENERIC_SECRET;
++            return copyAttribute(pValue, pulValueLen, &key_type, sizeof(CK_KEY_TYPE));
++        }
++
++        case CKA_PRIVATE:
++        case CKA_SENSITIVE:
++        case CKA_SIGN:
++            return copyBoolAttribute(pValue, pulValueLen, CK_TRUE);
++
++        case CKA_EXTRACTABLE:
++        case CKA_MODIFIABLE:
++        case CKA_ENCRYPT:
++        case CKA_DECRYPT:
++        case CKA_VERIFY:
++        case CKA_WRAP:
++        case CKA_UNWRAP:
++        case CKA_DERIVE:
++        case CKA_ALWAYS_AUTHENTICATE:
++            return copyBoolAttribute(pValue, pulValueLen, CK_FALSE);
++
++        case CKA_VALUE:
++            return CKR_ATTRIBUTE_SENSITIVE;
++
++        default:
++            return getCommonAttributeValue(slot, attr, pValue, pulValueLen);
++    }
++}
++
+ CK_RV getKmsKeyAttributeValue(AwsKmsSlot& slot, CK_ATTRIBUTE_TYPE attr, CK_VOID_PTR pValue, CK_ULONG_PTR pulValueLen) {
++    if (slot.IsHmac()) {
++        return getHmacKeyAttributeValue(slot, attr, pValue, pulValueLen);
++    }
++
+     /* Not *all* attributes need this but most of them do, so do it once here */
+     Aws::Utils::ByteBuffer key_data = slot.GetPublicKeyData();
+ 
+diff --git a/aws_kms_pkcs11.cpp b/aws_kms_pkcs11.cpp
+index d64b7f9..a06d502 100644
+--- a/aws_kms_pkcs11.cpp
++++ b/aws_kms_pkcs11.cpp
+@@ -12,6 +12,7 @@
+ #include <aws/core/Aws.h>
+ #include <aws/core/VersionConfig.h>
+ #include <aws/kms/KMSClient.h>
++#include <aws/kms/model/GenerateMacRequest.h>
+ #include <aws/kms/model/ListKeysRequest.h>
+ #include <aws/kms/model/SignRequest.h>
+ 
+@@ -605,6 +606,32 @@ CK_RV C_GetMechanismInfo(CK_SLOT_ID slotID, CK_MECHANISM_TYPE type, CK_MECHANISM
+     AwsKmsSlot& slot = slots->at(slotID);
+     CK_ULONG keySize = 0;
+     switch (type) {
++    case CKM_SHA224_HMAC:
++    case CKM_SHA256_HMAC:
++    case CKM_SHA384_HMAC:
++    case CKM_SHA512_HMAC:
++        // The KMS HMAC key spec fixes the MAC algorithm; key sizes are in bits.
++        switch(slot.GetKeySpec()) {
++        case Aws::KMS::Model::KeySpec::HMAC_224:
++            if (type != CKM_SHA224_HMAC) return CKR_MECHANISM_INVALID;
++            keySize = 224;
++            break;
++        case Aws::KMS::Model::KeySpec::HMAC_256:
++            if (type != CKM_SHA256_HMAC) return CKR_MECHANISM_INVALID;
++            keySize = 256;
++            break;
++        case Aws::KMS::Model::KeySpec::HMAC_384:
++            if (type != CKM_SHA384_HMAC) return CKR_MECHANISM_INVALID;
++            keySize = 384;
++            break;
++        case Aws::KMS::Model::KeySpec::HMAC_512:
++            if (type != CKM_SHA512_HMAC) return CKR_MECHANISM_INVALID;
++            keySize = 512;
++            break;
++        default:
++            return CKR_MECHANISM_INVALID;
++        }
++        break;
+     case CKM_RSA_PKCS:
+     case CKM_RSA_PKCS_PSS:
+         switch(slot.GetKeySpec()) {
+@@ -676,9 +703,9 @@ CK_RV C_GetMechanismList(CK_SLOT_ID slotID, CK_MECHANISM_TYPE_PTR pMechanismList
+         return CKR_ARGUMENTS_BAD;
+     }
+ #ifdef AWS_KMS_PKCS11_HAVE_ML_DSA
+-    const CK_ULONG mech_count = 4;
++    const CK_ULONG mech_count = 8;
+ #else
+-    const CK_ULONG mech_count = 3;
++    const CK_ULONG mech_count = 7;
+ #endif
+     if (pMechanismList != NULL) {
+         if (*pulCount < mech_count) {
+@@ -688,8 +715,12 @@ CK_RV C_GetMechanismList(CK_SLOT_ID slotID, CK_MECHANISM_TYPE_PTR pMechanismList
+         pMechanismList[0] = CKM_RSA_PKCS;
+         pMechanismList[1] = CKM_RSA_PKCS_PSS;
+         pMechanismList[2] = CKM_ECDSA;
++        pMechanismList[3] = CKM_SHA224_HMAC;
++        pMechanismList[4] = CKM_SHA256_HMAC;
++        pMechanismList[5] = CKM_SHA384_HMAC;
++        pMechanismList[6] = CKM_SHA512_HMAC;
+ #ifdef AWS_KMS_PKCS11_HAVE_ML_DSA
+-        pMechanismList[3] = CKM_ML_DSA;
++        pMechanismList[7] = CKM_ML_DSA;
+ #endif
+     }
+     *pulCount = mech_count;
+@@ -722,7 +753,7 @@ CK_RV C_FindObjectsInit(CK_SESSION_HANDLE hSession, CK_ATTRIBUTE_PTR pTemplate,
+ static CK_BBOOL has_object(AwsKmsSlot& slot, CK_OBJECT_HANDLE idx) {
+     switch (idx) {
+         case PRIVATE_KEY_HANDLE:
+-            return slot.GetPublicKeyData().GetLength() > 0;
++            return slot.GetPublicKeyData().GetLength() > 0 || slot.IsHmac();
+             break;
+         case CERTIFICATE_HANDLE:
+             return slot.GetCertificate() != NULL;
+@@ -888,6 +919,8 @@ CK_RV C_GetAttributeValue(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE hObject,
+     return ret;
+ }
+ 
++static bool hmac_mechanism_info(CK_MECHANISM_TYPE mech, Aws::KMS::Model::MacAlgorithmSpec& alg, size_t& mac_size);
++
+ CK_RV C_SignInit(CK_SESSION_HANDLE hSession, CK_MECHANISM_PTR pMechanism, CK_OBJECT_HANDLE hKey) {
+     std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
+     if (!g_pkcs11_initialized) {
+@@ -903,6 +936,15 @@ CK_RV C_SignInit(CK_SESSION_HANDLE hSession, CK_MECHANISM_PTR pMechanism, CK_OBJ
+     if (hKey != PRIVATE_KEY_HANDLE) {
+         return CKR_OBJECT_HANDLE_INVALID;
+     }
++    {
++        AwsKmsSlot& slot = slots->at(session->slot_id);
++        Aws::KMS::Model::MacAlgorithmSpec alg;
++        size_t mac_size;
++        bool is_hmac_mech = hmac_mechanism_info(pMechanism->mechanism, alg, mac_size);
++        if (is_hmac_mech != slot.IsHmac()) {
++            return CKR_KEY_TYPE_INCONSISTENT;
++        }
++    }
+     session->sign_mechanism = pMechanism->mechanism;
+ 
+     if (pMechanism->mechanism == CKM_RSA_PKCS_PSS && pMechanism->ulParameterLen == sizeof(CK_RSA_PKCS_PSS_PARAMS)) {
+@@ -1019,6 +1061,77 @@ static CK_BBOOL has_prefix(CK_BYTE_PTR pData, CK_ULONG ulDataLen, const unsigned
+     return CK_TRUE;
+ }
+ 
++// Maps a CKM_SHA*_HMAC mechanism to the KMS MAC algorithm and its output size.
++static bool hmac_mechanism_info(CK_MECHANISM_TYPE mech, Aws::KMS::Model::MacAlgorithmSpec& alg, size_t& mac_size) {
++    switch (mech) {
++        case CKM_SHA224_HMAC:
++            alg = Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_224;
++            mac_size = 28;
++            return true;
++        case CKM_SHA256_HMAC:
++            alg = Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_256;
++            mac_size = 32;
++            return true;
++        case CKM_SHA384_HMAC:
++            alg = Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_384;
++            mac_size = 48;
++            return true;
++        case CKM_SHA512_HMAC:
++            alg = Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_512;
++            mac_size = 64;
++            return true;
++        default:
++            return false;
++    }
++}
++
++// HMAC "signing" is done by KMS GenerateMac. Unlike the asymmetric path, the
++// message is the raw data (not a digest) and the MAC size comes from the mechanism.
++static CK_RV sign_hmac(CkSession *session, AwsKmsSlot& slot, CK_BYTE_PTR pData, CK_ULONG ulDataLen, CK_BYTE_PTR pSignature, CK_ULONG_PTR pulSignatureLen) {
++    Aws::KMS::Model::MacAlgorithmSpec alg;
++    size_t mac_size;
++    if (!hmac_mechanism_info(session->sign_mechanism, alg, mac_size) || alg != slot.GetMacAlgorithm()) {
++        debug("HMAC mechanism %lu does not match the KMS key", (unsigned long)session->sign_mechanism);
++        return CKR_KEY_TYPE_INCONSISTENT;
++    }
++    if (pSignature == NULL_PTR) {
++        *pulSignatureLen = mac_size;
++        return CKR_OK;
++    }
++    if (*pulSignatureLen < mac_size) {
++        *pulSignatureLen = mac_size;
++        return CKR_BUFFER_TOO_SMALL;
++    }
++    if (ulDataLen > SIGN_BUFFER_MAX) {
++        debug("Message too large for KMS GenerateMac: %lu bytes (max %lu)",
++              (unsigned long)ulDataLen, (unsigned long)SIGN_BUFFER_MAX);
++        return CKR_DATA_LEN_RANGE;
++    }
++
++    Aws::KMS::Model::GenerateMacRequest req;
++    req.SetKeyId(slot.GetKmsKeyId());
++    req.SetMessage(Aws::Utils::CryptoBuffer(Aws::Utils::ByteBuffer(pData, ulDataLen)));
++    req.SetMacAlgorithm(alg);
++
++    Aws::Client::ClientConfiguration awsConfig = create_aws_config(slot.GetAwsRegion());
++    auto res = execute_kms_operation_with_retries(
++        awsConfig, "generate-mac",
++        [&req](Aws::KMS::KMSClient& kms) { return kms.GenerateMac(req); });
++    if (!res.IsSuccess()) {
++        debug("Error generating MAC: %s", res.GetError().GetMessage().c_str());
++        return CKR_FUNCTION_FAILED;
++    }
++    debug("Successfully called KMS to generate a MAC.");
++
++    const Aws::Utils::ByteBuffer& mac = res.GetResult().GetMac();
++    if (mac.GetLength() != mac_size) {
++        return CKR_FUNCTION_FAILED;
++    }
++    memcpy(pSignature, mac.GetUnderlyingData(), mac.GetLength());
++    *pulSignatureLen = mac.GetLength();
++    return CKR_OK;
++}
++
+ CK_RV C_Sign(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pData, CK_ULONG ulDataLen, CK_BYTE_PTR pSignature, CK_ULONG_PTR pulSignatureLen) {
+     std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
+     OsslDefaultCtxGuard ctx_guard; // RAII: use a default OpenSSL context
+@@ -1037,6 +1150,9 @@ CK_RV C_Sign(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pData, CK_ULONG ulDataLen,
+     }
+ 
+     AwsKmsSlot& slot = slots->at(session->slot_id);
++    if (slot.IsHmac()) {
++        return sign_hmac(session, slot, pData, ulDataLen, pSignature, pulSignatureLen);
++    }
+     Aws::Utils::ByteBuffer key_data = slot.GetPublicKeyData();
+     if (key_data.GetLength() == 0) {
+         debug("0 key length in C_Sign");
+diff --git a/aws_kms_slot.cpp b/aws_kms_slot.cpp
+index 976e62e..3b4c1f2 100644
+--- a/aws_kms_slot.cpp
++++ b/aws_kms_slot.cpp
+@@ -1,5 +1,6 @@
+ #include <aws/core/Aws.h>
+ #include <aws/kms/KMSClient.h>
++#include <aws/kms/model/DescribeKeyRequest.h>
+ #include <aws/kms/model/GetPublicKeyRequest.h>
+ #include <openssl/x509.h>
+ #include <string>
+@@ -10,11 +11,28 @@
+ 
+ using std::string;
+ 
++static Aws::KMS::Model::MacAlgorithmSpec mac_algorithm_for_key_spec(Aws::KMS::Model::KeySpec spec) {
++    switch (spec) {
++        case Aws::KMS::Model::KeySpec::HMAC_224:
++            return Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_224;
++        case Aws::KMS::Model::KeySpec::HMAC_256:
++            return Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_256;
++        case Aws::KMS::Model::KeySpec::HMAC_384:
++            return Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_384;
++        case Aws::KMS::Model::KeySpec::HMAC_512:
++            return Aws::KMS::Model::MacAlgorithmSpec::HMAC_SHA_512;
++        default:
++            return Aws::KMS::Model::MacAlgorithmSpec::NOT_SET;
++    }
++}
++
+ AwsKmsSlot::AwsKmsSlot(const string &label, const string &kms_key_id, const string aws_region,
+ 		       const X509* certificate) :
+ 	label(label), kms_key_id(kms_key_id), aws_region(aws_region),
+ 	certificate(certificate),
+-	public_key_data_fetched(false)
++	public_key_data_fetched(false),
++	is_hmac(false),
++	mac_algorithm(Aws::KMS::Model::MacAlgorithmSpec::NOT_SET)
+ {
+ }
+ 
+@@ -47,6 +65,28 @@ void AwsKmsSlot::FetchPublicKeyData() {
+         debug("Got error from AWS fetching public key for key id %s: %s", this->kms_key_id.c_str(), res.GetError().GetMessage().c_str());
+         this->public_key_data = Aws::Utils::ByteBuffer();
+         this->key_spec = Aws::KMS::Model::KeySpec::NOT_SET;
++
++        // HMAC keys have no public key, so GetPublicKey fails for them; look at
++        // the key spec to tell them apart from a key that is simply not usable.
++        {
++            Aws::KMS::Model::DescribeKeyRequest describe_req;
++            describe_req.SetKeyId(this->kms_key_id);
++            auto describe_res = execute_kms_operation_with_retries(
++                awsConfig, "key description",
++                [&describe_req](Aws::KMS::KMSClient& kms) { return kms.DescribeKey(describe_req); });
++            if (describe_res.IsSuccess()) {
++                Aws::KMS::Model::KeySpec spec = describe_res.GetResult().GetKeyMetadata().GetKeySpec();
++                Aws::KMS::Model::MacAlgorithmSpec mac = mac_algorithm_for_key_spec(spec);
++                if (mac != Aws::KMS::Model::MacAlgorithmSpec::NOT_SET) {
++                    debug("Key %s is an HMAC key.", this->kms_key_id.c_str());
++                    this->key_spec = spec;
++                    this->is_hmac = true;
++                    this->mac_algorithm = mac;
++                }
++            } else {
++                debug("Got error from AWS describing key id %s: %s", this->kms_key_id.c_str(), describe_res.GetError().GetMessage().c_str());
++            }
++        }
+     } else {
+         debug("Successfully fetched public key data.");
+         this->public_key_data = res.GetResult().GetPublicKey();
+@@ -62,3 +102,11 @@ Aws::KMS::Model::KeySpec AwsKmsSlot::GetKeySpec() {
+     this->FetchPublicKeyData();
+     return this->key_spec;
+ }
++bool AwsKmsSlot::IsHmac() {
++    this->FetchPublicKeyData();
++    return this->is_hmac;
++}
++Aws::KMS::Model::MacAlgorithmSpec AwsKmsSlot::GetMacAlgorithm() {
++    this->FetchPublicKeyData();
++    return this->mac_algorithm;
++}
+diff --git a/aws_kms_slot.h b/aws_kms_slot.h
+index 7b5da38..315bb31 100644
+--- a/aws_kms_slot.h
++++ b/aws_kms_slot.h
+@@ -3,6 +3,7 @@
+ #include <string>
+ #include <aws/core/utils/Array.h>
+ #include <aws/kms/model/KeySpec.h>
++#include <aws/kms/model/MacAlgorithmSpec.h>
+ #include <openssl/x509.h>
+ 
+ using std::string;
+@@ -17,6 +18,8 @@ private:
+ 
+     Aws::Utils::ByteBuffer public_key_data;
+     Aws::KMS::Model::KeySpec key_spec;
++    bool is_hmac;
++    Aws::KMS::Model::MacAlgorithmSpec mac_algorithm;
+     void FetchPublicKeyData();
+ public:
+     AwsKmsSlot(const string &label, const string &kms_key_id, const string aws_region,
+@@ -27,4 +30,8 @@ public:
+     const X509* GetCertificate();
+     Aws::Utils::ByteBuffer GetPublicKeyData();
+     Aws::KMS::Model::KeySpec GetKeySpec();
++    // True for a KMS HMAC key, which has no public key and is exposed as a
++    // CKO_SECRET_KEY that only supports the CKM_SHA*_HMAC mechanisms.
++    bool IsHmac();
++    Aws::KMS::Model::MacAlgorithmSpec GetMacAlgorithm();
+ };
