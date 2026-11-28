@@ -9,6 +9,22 @@ SRC_URI:append:summitsom:mx8mp-generic-bsp = " \
     file://0002-imx8mp-pass-spl-dtb-to-optee.patch \
     "
 
+SRC_URI:append:summitsom:mx91-generic-bsp = " \
+    file://0002-imx91-pass-spl-dtb-to-optee.patch \
+    "
+
+SRC_URI:append:summit-falcon:mx91-generic-bsp = " \
+    file://0003-imx91-move-saved-dram-timing.patch \
+    "
+
+SRC_URI:append:summitsom:mx93-generic-bsp = " \
+    file://0002-imx93-pass-spl-dtb-to-optee.patch \
+    "
+
+SRC_URI:append:summitsom:mx95-generic-bsp = " \
+    file://0002-imx95-pass-spl-dtb-to-optee.patch \
+    "
+
 EXTRA_OEMAKE:append:summitsom:mx8mm-generic-bsp = " \
     BL32_BASE=0x56000000 \
     "

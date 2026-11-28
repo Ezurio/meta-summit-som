@@ -1,0 +1,22 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 17:50:00 -0500
+Subject: [PATCH] imx91: move the saved DRAM timing down for falcon boot
+
+Match CONFIG_SAVED_DRAM_TIMING_BASE in the U-Boot falcon defconfigs, which
+start the SPL lower to leave room for the larger falcon SPL.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom decision
+---
+--- a/plat/imx/imx91/include/platform_def.h
++++ b/plat/imx/imx91/include/platform_def.h
+@@ -32,7 +32,7 @@
+ #define BL31_BASE			U(0x204C0000)
+ #define BL31_LIMIT			U(0x204E0000)
+ 
+-#define SAVED_DRAM_TIMING_BASE		U(0x2049C000)
++#define SAVED_DRAM_TIMING_BASE		U(0x2049A000)
+ 
+ /* non-secure uboot base */
+ /* TODO */

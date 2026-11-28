@@ -1,0 +1,44 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] imx95: pass the SPL DTB to OP-TEE and BL33
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom decision
+---
+--- a/plat/imx/imx9/common/imx9_bl31_setup.c
++++ b/plat/imx/imx9/common/imx9_bl31_setup.c
+@@ -27,5 +27,6 @@
+ #include <imx_plat_common.h>
+ #include <imx_scmi_client.h>
++#include <plat_common.h>
+ #include <plat_imx8.h>
+ #include <platform_def.h>
+ 
+@@ -81,9 +82,16 @@
+ 	/* Make sure memory is clean */
+ 	mmio_write_32(BL32_FDT_OVERLAY_ADDR, 0);
+ 	bl33_image_ep_info.args.arg3 = BL32_FDT_OVERLAY_ADDR;
+-	bl32_image_ep_info.args.arg3 = BL32_FDT_OVERLAY_ADDR;
++	/* Pass the DTB from SPL, with the detected DRAM size, to OP-TEE */
++	bl32_image_ep_info.args.arg3 = arg1;
+ #endif
+ #endif
++	/* The SPL runs from OCRAM and passes v2 params with the BL32/BL33 entry points */
++	imx_bl31_params_parse(arg0, 0x20480000, 0x80000,
++			      &bl32_image_ep_info, &bl33_image_ep_info);
++
++	/* Pass the DTB from SPL to BL33 in x0, as the arm64 Linux boot protocol requires */
++	bl33_image_ep_info.args.arg0 = arg1;
+ }
+ 
+ void bl31_plat_arch_setup(void)
+--- a/plat/imx/imx9/imx95/platform.mk
++++ b/plat/imx/imx9/imx95/platform.mk
+@@ -29,4 +29,6 @@
+ 				plat/imx/common/imx_bl31_common.c		\
++				plat/imx/common/imx_common.c			\
++				common/desc_image_load.c			\
+ 				plat/imx/common/imx_sip_handler.c		\
+ 				plat/imx/common/imx_sip_svc.c			\
+ 				plat/imx/common/imx9_sm_sema.c			\

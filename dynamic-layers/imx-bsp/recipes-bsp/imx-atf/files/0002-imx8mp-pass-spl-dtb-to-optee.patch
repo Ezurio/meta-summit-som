@@ -1,8 +1,14 @@
-Upstream-Status: Inappropriate Custom decision
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] imx8mp: pass the SPL DTB to OP-TEE and BL33
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom decision
+---
 --- a/plat/imx/imx8m/imx8mp/imx8mp_bl31_setup.c
 +++ b/plat/imx/imx8m/imx8mp/imx8mp_bl31_setup.c
-@@ -286,7 +286,8 @@
+@@ -286,10 +286,13 @@
  	/* Make sure memory is clean */
  	mmio_write_32(BL32_FDT_OVERLAY_ADDR, 0);
  	bl33_image_ep_info.args.arg3 = BL32_FDT_OVERLAY_ADDR;
@@ -11,4 +17,20 @@ Upstream-Status: Inappropriate Custom decision
 +	bl32_image_ep_info.args.arg3 = arg1;
  #endif
  #endif
- 	ret = imx_bl31_params_parse(arg0, IMX_NS_OCRAM_SIZE, IMX_NS_OCRAM_BASE,
+-	ret = imx_bl31_params_parse(arg0, IMX_NS_OCRAM_SIZE, IMX_NS_OCRAM_BASE,
++	/* The SPL data lives in OCRAM up to BL31_BASE, beyond IMX_NS_OCRAM_SIZE */
++	ret = imx_bl31_params_parse(arg0, IMX_NS_OCRAM_BASE,
++				    BL31_BASE - IMX_NS_OCRAM_BASE,
+ 				    &bl32_image_ep_info, &bl33_image_ep_info);
+ 	if (ret != 0) {
+ 		ret = imx_bl31_params_parse(arg0, IMX_TCM_BASE, IMX_TCM_SIZE,
+@@ -297,6 +300,9 @@
+ 					    &bl33_image_ep_info);
+ 	}
+ 
++	/* Pass the DTB from SPL to BL33 in x0, as the arm64 Linux boot protocol requires */
++	bl33_image_ep_info.args.arg0 = arg1;
++
+ #if !defined(SPD_opteed) && !defined(SPD_trusty)
+ 	enable_snvs_privileged_access();
+ #endif

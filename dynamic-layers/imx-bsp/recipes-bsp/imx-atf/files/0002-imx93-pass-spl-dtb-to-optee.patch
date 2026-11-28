@@ -1,0 +1,27 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] imx93: pass the SPL DTB to OP-TEE and BL33
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom decision
+---
+--- a/plat/imx/imx93/imx93_bl31_setup.c
++++ b/plat/imx/imx93/imx93_bl31_setup.c
+@@ -102,11 +102,15 @@
+ 	/* Make sure memory is clean */
+ 	mmio_write_32(BL32_FDT_OVERLAY_ADDR, 0);
+ 	bl33_image_ep_info.args.arg3 = BL32_FDT_OVERLAY_ADDR;
+-	bl32_image_ep_info.args.arg3 = BL32_FDT_OVERLAY_ADDR;
++	/* Pass the DTB from SPL, with the detected DRAM size, to OP-TEE */
++	bl32_image_ep_info.args.arg3 = arg1;
+ #endif
+ #endif
+ 	imx_bl31_params_parse(arg0, OCRAM_BASE, OCRAM_SIZE,
+ 				    &bl32_image_ep_info, &bl33_image_ep_info);
++
++	/* Pass the DTB from SPL to BL33 in x0, as the arm64 Linux boot protocol requires */
++	bl33_image_ep_info.args.arg0 = arg1;
+ }
+ 
+ void bl31_plat_arch_setup(void)

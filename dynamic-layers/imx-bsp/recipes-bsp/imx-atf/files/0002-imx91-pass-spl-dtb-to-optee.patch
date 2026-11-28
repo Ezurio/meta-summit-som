@@ -1,0 +1,48 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] imx91: pass the SPL DTB to OP-TEE and BL33
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom decision
+---
+--- a/plat/imx/imx91/imx91_bl31_setup.c
++++ b/plat/imx/imx91/imx91_bl31_setup.c
+@@ -22,6 +22,7 @@
+ #include <ele_api.h>
+ #include <dram.h>
+ #include <imx8_lpuart.h>
++#include <plat_common.h>
+ #include <plat_imx8.h>
+ #include <platform_def.h>
+ 
+@@ -107,9 +108,15 @@
+ 	/* Make sure memory is clean */
+ 	mmio_write_32(BL32_FDT_OVERLAY_ADDR, 0);
+ 	bl33_image_ep_info.args.arg3 = BL32_FDT_OVERLAY_ADDR;
+-	bl32_image_ep_info.args.arg3 = BL32_FDT_OVERLAY_ADDR;
++	/* Pass the DTB from SPL, with the detected DRAM size, to OP-TEE */
++	bl32_image_ep_info.args.arg3 = arg1;
+ #endif
+ #endif
++	imx_bl31_params_parse(arg0, OCRAM_BASE, OCRAM_SIZE,
++				    &bl32_image_ep_info, &bl33_image_ep_info);
++
++	/* Pass the DTB from SPL to BL33 in x0, as the arm64 Linux boot protocol requires */
++	bl33_image_ep_info.args.arg0 = arg1;
+ }
+ 
+ void bl31_plat_arch_setup(void)
+--- a/plat/imx/imx91/platform.mk
++++ b/plat/imx/imx91/platform.mk
+@@ -27,7 +27,9 @@
+ 				plat/imx/imx93/ddr/ddr_dvfs.c	        \
+ 				plat/imx/imx93/ddr/dram_retention.c
+ 
+-BL31_SOURCES		+=	plat/common/aarch64/crash_console_helpers.S   \
++BL31_SOURCES		+=	common/desc_image_load.c			\
++				plat/common/aarch64/crash_console_helpers.S   \
++				plat/imx/common/imx_common.c			\
+ 				plat/imx/imx93/aarch64/plat_helpers.S		\
+ 				plat/imx/imx93/plat_topology.c			\
+ 				plat/imx/common/lpuart_console.S		\

@@ -1,5 +1,11 @@
-Upstream-Status: Inappropriate Custom decision
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Tue, 25 Nov 2026 08:45:00 -0500
+Subject: [PATCH] imx8mm: pass the SPL DTB to OP-TEE and BL33
 
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom decision
+---
 --- a/plat/imx/imx8m/imx8mm/imx8mm_bl31_setup.c
 +++ b/plat/imx/imx8m/imx8mm/imx8mm_bl31_setup.c
 @@ -244,7 +244,8 @@
@@ -12,3 +18,13 @@ Upstream-Status: Inappropriate Custom decision
  #endif
  #endif
  	ret = imx_bl31_params_parse(arg0, IMX_NS_OCRAM_SIZE, IMX_NS_OCRAM_BASE,
+@@ -255,6 +256,9 @@
+ 					    &bl33_image_ep_info);
+ 	}
+ 
++	/* Pass the DTB from SPL to BL33 in x0, as the arm64 Linux boot protocol requires */
++	bl33_image_ep_info.args.arg0 = arg1;
++
+ #if !defined(SPD_opteed) && !defined(SPD_trusty)
+ 	enable_snvs_privileged_access();
+ #endif
