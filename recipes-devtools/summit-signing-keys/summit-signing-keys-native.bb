@@ -14,6 +14,10 @@ python () {
     d.setVarFlag('do_install', 'network', '1')
 }
 
+# The output has the key wrappers and the certificate of the signing keys: never
+# put it in sstate, which can be shared. The recipe runs again in a fresh TMPDIR.
+SSTATE_SKIP_CREATION = "1"
+
 DEPENDS = "${SUMMIT_KEY_PROVIDER_TOOL_DEPENDS} openssl-native"
 
 UBOOT_SIGN_KEYNAME ??= "dev"
