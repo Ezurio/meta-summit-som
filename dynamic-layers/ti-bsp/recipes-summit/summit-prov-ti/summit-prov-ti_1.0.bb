@@ -71,9 +71,11 @@ do_install:append:summit-secure () {
 }
 
 do_install:append () {
-    smek_path="${SIG_SUPPORT_PATH}/smek.key"
+    # With a Cloud HSM, summit-signing-keys-native derives the SMEK from its
+    # HMAC key, once for all consumers.
+    smek_path="${SIG_KEY_PATH}/smek.key"
     [ -f "${smek_path}" ] || \
-        bbfatal "No SMEK key found in SIG_SUPPORT_PATH (${SIG_SUPPORT_PATH})"
+        bbfatal "No SMEK key found in SIG_KEY_PATH (${SIG_KEY_PATH})"
     smpk_path="${SIG_KEY_PATH}/smpk.key"
     [ -f "${smpk_path}" ] || \
         bbfatal "No SMPK key found in SIG_KEY_PATH (${SIG_KEY_PATH})"
