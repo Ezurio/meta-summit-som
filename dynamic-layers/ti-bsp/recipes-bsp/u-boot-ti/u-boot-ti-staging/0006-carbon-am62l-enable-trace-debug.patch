@@ -1,0 +1,24 @@
+From: Chris Trowbridge <chris.trowbridge@ezurio.com>
+Date: Tue, 24 Nov 2026 08:09:20 -0500
+Subject: [PATCH] feat(carbon): enable trace debug in board configuration
+
+Enable additional trace sources and destinations for private manufacturing
+debug builds. Keep these settings outside the public U-Boot board support.
+
+Upstream-Status: Inappropriate [private manufacturing diagnostics]
+---
+ board/summit/carbon-am62l/board-cfg.yaml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/board/summit/carbon-am62l/board-cfg.yaml b/board/summit/carbon-am62l/board-cfg.yaml
+--- a/board/summit/carbon-am62l/board-cfg.yaml
++++ b/board/summit/carbon-am62l/board-cfg.yaml
+@@ -27,6 +27,6 @@ board-cfg:
+   debug_cfg:
+     subhdr:
+       magic: 0x020C
+       size: 8
+-    trace_dst_enables: 0x00
+-    trace_src_enables: 0x00
++    trace_dst_enables: 0x0D
++    trace_src_enables: 0x1F

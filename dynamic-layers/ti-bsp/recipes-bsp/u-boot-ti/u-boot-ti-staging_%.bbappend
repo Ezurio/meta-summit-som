@@ -28,6 +28,10 @@ SRC_URI:append:summitsom-usb-boot:am62lxx = " \
     file://uboot-mfg.cfg \
 "
 
+SRC_URI:append:am62lxx:summitsom = " \
+    ${@bb.utils.contains('DISTRO_FEATURES', 'summitsom-keywriter', 'file://0006-carbon-am62l-enable-trace-debug.patch', '', d)} \
+    "
+
 # Binman signs tiboot3, tispl and u-boot.img (custMpk) with the SMPK.
 # U-Boot 2026.01 reads SIGNING_KEY; older trees read KEY_PATH.
 export SIGNING_KEY = "${SIG_KEY_PATH}/smpk.key"
@@ -41,6 +45,11 @@ export TI_ENC_KEY_PATH = "${@'${SIG_KEY_PATH}/smek.key' if d.getVar('ENCRYPTED_B
 # its public key in SPL; binman finds smpk.crt through BINMAN_INDIRS.
 # This later make argument overrides the first BINMAN_INDIRS in EXTRA_OEMAKE.
 EXTRA_OEMAKE:append = " 'BINMAN_INDIRS=${BINMAN_INDIRS} ${SIG_KEY_PATH}'"
+
+DEPENDS:append:am62lxx:summitsom = "${@bb.utils.contains('DISTRO_FEATURES', 'summitsom-keywriter', ' ti-uboot-keywriter-am62lx', '', d)}"
+
+KEYWRITER_FIRMWARE_DIR = "${STAGING_DIR_HOST}${nonarch_base_libdir}/firmware/ti-uboot-keywriter"
+BINMAN_INDIRS:prepend:am62lxx:summitsom = "${@bb.utils.contains('DISTRO_FEATURES', 'summitsom-keywriter', '${KEYWRITER_FIRMWARE_DIR} ', '', d)}"
 
 inherit ${@oe.utils.ifelse( \
     '${CLOUD_HSM_BACKEND}', \

@@ -4,6 +4,7 @@ SRC_URI:append:am62lxx:summitsom = " \
     file://am62lx_carbon_2g_lp4_50_800.h \
     file://0001-feat-ti-k3low-add-AM62Lx-DDR-memory-size-variants.patch \
     file://0002-feat-ti-k3low-autodetect-the-AM62Lx-DDR-size-from-MR.patch \
+    ${@bb.utils.contains('DISTRO_FEATURES', 'summitsom-keywriter', 'file://0003-feat-ti-log-keywriter-debug-response.patch', '', d)} \
     "
 
 # The 2GB table is the base, the 1GB and 512MB variants patch the registers

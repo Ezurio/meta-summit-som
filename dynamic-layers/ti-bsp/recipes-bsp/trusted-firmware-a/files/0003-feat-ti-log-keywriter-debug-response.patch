@@ -1,0 +1,36 @@
+From: Chris Trowbridge <chris.trowbridge@ezurio.com>
+Date: Mon, 23 Nov 2026 17:00:00 -0500
+Subject: [PATCH] feat(ti): log keywriter debug response
+
+Print the debug response returned by TIFS for ACK and NACK replies.
+
+Upstream-Status: Inappropriate [board manufacturing diagnostics]
+---
+ drivers/ti/ti_sci/ti_sci.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/drivers/ti/ti_sci/ti_sci.c b/drivers/ti/ti_sci/ti_sci.c
+--- a/drivers/ti/ti_sci/ti_sci.c
++++ b/drivers/ti/ti_sci/ti_sci.c
+@@ -137,6 +137,22 @@ static int ti_sci_get_response(struct ti_sci_msg *msg,
+ 		return -EINVAL;
+ 	}
+ 
++	/*
++	 * A NACK is still a valid keywriter response and contains the
++	 * diagnostic value needed to identify the programming failure.
++	 */
++	if ((hdr->type == TISCI_MSG_KEY_WRITER_LITE) &&
++	    (msg->len >= sizeof(struct ti_sci_msg_resp_keywriter_lite))) {
++		NOTICE("Keywriter Lite debug response: 0x%08x\n",
++		       ((struct ti_sci_msg_resp_keywriter_lite *)msg->buf)->
++		       debug_response);
++	} else if ((hdr->type == TISCI_MSG_KEY_WRITER) &&
++		   (msg->len >= sizeof(struct ti_sci_msg_resp_keywriter))) {
++		NOTICE("Keywriter debug response: 0x%08x\n",
++		       ((struct ti_sci_msg_resp_keywriter *)msg->buf)->
++		       debug_response);
++	}
++
+ 	if (!(hdr->flags & TI_SCI_FLAG_RESP_GENERIC_ACK))
+ 		return -ENODEV;
