@@ -18,8 +18,10 @@ die() {
 }
 
 command -v dfu-util >/dev/null 2>&1 || die "dfu-util is required"
-command -v fastboot >/dev/null 2>&1 || die "fastboot is required"
 command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
+if [ -f "${SCRIPT_DIR}/tispl.bin" ]; then
+    command -v fastboot >/dev/null 2>&1 || die "fastboot is required"
+fi
 
 # Prepend the DFU options to the caller's arguments so every dfu-util call
 # below receives them via "$@" without relying on word splitting.
@@ -40,19 +42,37 @@ fb() {
     fi
 }
 
+dfu_download() (
+    device=$1
+    alt=$2
+    file=$3
+    shift 3
+
+    output=$(dfu-util -w "$@" -d "${device}" -a "${alt}" \
+        -D "${file}" 2>&1) || true
+    printf '%s\n' "${output}"
+    printf '%s\n' "${output}" | grep -Fq "Download done." || \
+        die "$(basename "${file}") transfer failed"
+)
+
 (cd "${SCRIPT_DIR}" && sha256sum -c manifest.sha256) || \
     die "rescue archive integrity check failed"
 
 printf '%s\n' "Waiting for ROM DFU and downloading tiboot3.bin"
-dfu-util -w "$@" -d "${ROM_DFU_DEVICE}" -a bootloader \
-    -D "${SCRIPT_DIR}/tiboot3.bin" || true
+dfu_download "${ROM_DFU_DEVICE}" bootloader \
+    "${SCRIPT_DIR}/tiboot3.bin" "$@"
+
+if [ ! -f "${SCRIPT_DIR}/tispl.bin" ]; then
+    printf '%s\n' "No tispl.bin in archive; tiboot3.bin transferred"
+    exit 0
+fi
 
 # tiboot3.bin returns to the ROM (or the R5 SPL, which presents the same DFU
 # identity), which then asks for tispl.bin via the "bootloader" entity.
 printf '%s\n' "Waiting for ROM DFU and downloading tispl.bin"
 sleep "${STAGE_DELAY}"
-dfu-util -w "$@" -d "${ROM_DFU_DEVICE}" -a bootloader \
-    -D "${SCRIPT_DIR}/tispl.bin" || true
+dfu_download "${ROM_DFU_DEVICE}" bootloader \
+    "${SCRIPT_DIR}/tispl.bin" "$@"
 # The R5 SPL stays in its DFU loop until the host detaches, whereas the ROM
 # has already moved on. Do not wait, so this fails fast when the ROM did it.
 dfu-util "$@" -d "${ROM_DFU_DEVICE}" -a bootloader -e || true
@@ -61,8 +81,8 @@ dfu-util "$@" -d "${ROM_DFU_DEVICE}" -a bootloader -e || true
 # image it received.
 printf '%s\n' "Waiting for A53 SPL DFU and downloading u-boot.img"
 sleep "${STAGE_DELAY}"
-dfu-util -w "$@" -d "${GADGET_DFU_DEVICE}" -a u-boot.img \
-    -D "${SCRIPT_DIR}/u-boot.img"
+dfu_download "${GADGET_DFU_DEVICE}" u-boot.img \
+    "${SCRIPT_DIR}/u-boot.img" "$@"
 dfu-util "$@" -d "${GADGET_DFU_DEVICE}" -a u-boot.img -e || true
 
 # U-Boot proper runs 'fastboot -l ${loadaddr}', so the download lands at

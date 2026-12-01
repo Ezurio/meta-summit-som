@@ -2,7 +2,21 @@ SUMMARY = "Summit SOM USB Boot Main initramfs Image"
 
 LICENSE = "Ezurio-Clause"
 
-inherit image summit-kernel-fitimage
+SUMMIT_KEYWRITER_ENABLED = "0"
+SUMMIT_KEYWRITER_ENABLED:am62-carbon = "${@bb.utils.contains('DISTRO_FEATURES', 'summitsom-keywriter', '1', '0', d)}"
+
+inherit image ${@'summit-kernel-fitimage' if d.getVar('SUMMIT_KEYWRITER_ENABLED') != '1' else ''}
+
+EXTRA_IMAGEDEPENDS:remove:am62-carbon = "${@'virtual/bootloader' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else ''}"
+
+python () {
+    if d.getVar("SUMMIT_KEYWRITER_ENABLED") != "1":
+        return
+
+    dependencies = (d.getVarFlag("do_image", "mcdepends") or "").split()
+    dependency = "mc::k3r5:virtual/bootloader:do_deploy"
+    d.setVarFlag("do_image", "mcdepends", " ".join(dep for dep in dependencies if dep != dependency))
+}
 
 export IMAGE_BASENAME = "${PN}"
 IMAGE_NAME_SUFFIX ?= ""
@@ -25,15 +39,23 @@ ARCHIVE_PATH = "${DEPLOY_DIR_IMAGE}/${ARCHIVE_DIR_NAME}"
 
 RESCUE_FILES:imx-generic-bsp = "flash.bin kernel.itb imx-ram.uuu"
 RESCUE_FILES:k3 = "tiboot3.bin ${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} kernel.itb ti-ram.sh 70-ezurio-usb.rules"
+RESCUE_FILES:remove:am62-carbon = "${@'${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} kernel.itb' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else ''}"
 
-addtask create_archive after do_image_complete before do_build
+K3_TIBOOT3_SOURCE = "tiboot3.bin"
+K3_TIBOOT3_SOURCE:am62-carbon = "${@'tiboot3.bin.kw' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else 'tiboot3.bin'}"
 
-do_create_archive[depends] += "\
+NORMAL_RESCUE_DEPENDENCIES = " \
     virtual/kernel:do_deploy \
     virtual/bootloader:do_deploy \
     ${PN}:do_link_fit \
     summit-image-tools:do_deploy \
 "
+RESCUE_DEPENDENCIES = "${NORMAL_RESCUE_DEPENDENCIES}"
+RESCUE_DEPENDENCIES:am62-carbon = "${@'summit-keywriter:do_deploy summit-image-tools:do_deploy' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else d.getVar('NORMAL_RESCUE_DEPENDENCIES')}"
+
+addtask create_archive after do_image_complete before do_build
+
+do_create_archive[depends] += "${RESCUE_DEPENDENCIES}"
 
 do_create_archive:prepend:imx-generic-bsp() {
     cat > "${ARCHIVE_PATH}/manifest" <<EOF
@@ -45,7 +67,17 @@ EOF
 }
 
 do_create_archive:prepend:k3() {
-    cat > "${ARCHIVE_PATH}/manifest" <<EOF
+    if [ "${SUMMIT_KEYWRITER_ENABLED}" = "1" ]; then
+        cat > "${ARCHIVE_PATH}/manifest" <<EOF
+machine=${MACHINE}
+arch=k3
+security=HS-FS
+bootloaders=tiboot3.bin
+host-tool=ti-ram.sh
+udev-rules=70-ezurio-usb.rules
+EOF
+    else
+        cat > "${ARCHIVE_PATH}/manifest" <<EOF
 machine=${MACHINE}
 arch=k3
 security=HS-FS
@@ -54,6 +86,7 @@ bootloaders=tiboot3.bin ${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX}
 host-tool=ti-ram.sh
 udev-rules=70-ezurio-usb.rules
 EOF
+    fi
 }
 
 do_create_archive:prepend() {
@@ -64,7 +97,11 @@ do_create_archive:prepend() {
     rm -rf "${ARCHIVE_PATH}"
     install -d "${ARCHIVE_PATH}"
     for file in ${RESCUE_FILES}; do
-        cp -fL -t "${ARCHIVE_PATH}" "${DEPLOY_DIR_IMAGE}/${file}"
+        source_file="${file}"
+        if [ "${file}" = "tiboot3.bin" ]; then
+            source_file="${K3_TIBOOT3_SOURCE}"
+        fi
+        cp -fL "${DEPLOY_DIR_IMAGE}/${source_file}" "${ARCHIVE_PATH}/${file}"
     done
 }
 
