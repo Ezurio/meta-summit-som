@@ -52,6 +52,7 @@ SRC_URI:append:summitsom = " \
     file://0086-ASoC-fsl_sai-constrain-rates-to-MCLK-sources.patch \
     file://0094-media-i2c-ov5645-report-frame-interval.patch \
     file://0098-of-net-add-nvmem-mac-offset.patch \
+    file://0099-clk-imx-pll14xx-Add-low-frequency-PLL-entries-and-i.MX8M-OPPs.patch \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     ${KERNEL_CONFIG_SUMMIT} \
     "
