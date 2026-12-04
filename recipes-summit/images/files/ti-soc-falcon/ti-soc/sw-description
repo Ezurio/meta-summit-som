@@ -36,12 +36,12 @@ software =
 					sha256 = "$swupdate_get_sha256(tiboot3.bin)";
 				},
 				{
-					filename = "tispl.bin";
+					filename = "tifalcon.bin";
 					device = "/dev/mmcblk@@EMMC_DEVICE@@boot0";
 					type = "raw";
 					offset = "@@EMMC_SPL_OFFSET@@";
 					installed-directly = true;
-					sha256 = "$swupdate_get_sha256(tispl.bin)";
+					sha256 = "$swupdate_get_sha256(tifalcon.bin)";
 				},
 				{
 					filename = "uboot.env";
@@ -124,12 +124,12 @@ software =
 					sha256 = "$swupdate_get_sha256(tiboot3.bin)";
 				},
 				{
-					filename = "tispl.bin";
+					filename = "tifalcon.bin";
 					device = "/dev/mmcblk@@EMMC_DEVICE@@boot1";
 					type = "raw";
 					offset = "@@EMMC_SPL_OFFSET@@";
 					installed-directly = true;
-					sha256 = "$swupdate_get_sha256(tispl.bin)";
+					sha256 = "$swupdate_get_sha256(tifalcon.bin)";
 				},
 				{
 					filename = "uboot.env";
@@ -254,12 +254,12 @@ software =
 					sha256 = "$swupdate_get_sha256(tiboot3.bin)";
 				},
 				{
-					filename = "tispl.bin";
+					filename = "tifalcon.bin";
 					device = "/dev/mmcblk@@EMMC_DEVICE@@boot0";
 					type = "raw";
 					offset = "@@EMMC_SPL_OFFSET@@";
 					installed-directly = true;
-					sha256 = "$swupdate_get_sha256(tispl.bin)";
+					sha256 = "$swupdate_get_sha256(tifalcon.bin)";
 				},
 				{
 					filename = "uboot.env";
@@ -346,8 +346,8 @@ software =
 					device = "/dev/mmcblk@@EMMC_DEVICE@@boot1";
 
 					properties: {
-						sha256 = "$swupdate_get_sha256(tispl.bin)";
-						size = "$swupdate_get_size(tispl.bin)";
+						sha256 = "$swupdate_get_sha256(tifalcon.bin)";
+						size = "$swupdate_get_size(tifalcon.bin)";
 						offset = "@@EMMC_SPL_OFFSET@@";
 					};
 				},

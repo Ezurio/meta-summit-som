@@ -206,12 +206,19 @@ create_boot_partition() {
 	/usr/bin/mount "${1}" "${BOOT_PART}"
 
 	# Copy files to boot partition
-	if [ -f "${SRCDIR}/tispl.bin" ]; then
+	if [ -f "${SRCDIR}/tispl.bin" ] || [ -f "${SRCDIR}/tifalcon.bin" ]; then
 		cp -t "${BOOT_PART}" \
-			"${SRCDIR}/tispl.bin" \
 			"${SRCDIR}/tiboot3.bin" \
-			"${SRCDIR}/u-boot.img" \
 			"${SRCDIR}/uboot.env"
+		# The R5 SPL of the falcon boot loads tifalcon.bin, and there is no U-Boot
+		if strings "${SRCDIR}/tiboot3.bin" | grep -q 'tifalcon\.bin'; then
+			BOOT_FILES="tifalcon.bin"
+		else
+			BOOT_FILES="tispl.bin u-boot.img"
+		fi
+		for f in ${BOOT_FILES}; do
+			cp -t "${BOOT_PART}" "${SRCDIR}/${f}"
+		done
 		if [ -f "${SRCDIR}/prov_data.tar.gz_sign_enc.bin" ]; then
 			cp -t "${BOOT_PART}" "${SRCDIR}/prov_data.tar.gz_sign_enc.bin"
 		fi
