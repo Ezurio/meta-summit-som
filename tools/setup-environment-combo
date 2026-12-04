@@ -55,7 +55,7 @@ $(basename -as .conf sources/meta-summit-som/conf/distro/*.conf | sed '/^\*/d; s
 Examples:
 
 - To create a new Yocto build directory:
-  $ MACHINE=imx8mp-summitsom DISTRO=summitsom-wayland . ${PROGNAME} build
+  $ MACHINE=imx8mp-summitsom DISTRO=summitsom-generic . ${PROGNAME} build
 
 - To use an existing Yocto build directory:
   $ . ${PROGNAME} build

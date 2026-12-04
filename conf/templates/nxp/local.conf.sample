@@ -1,5 +1,5 @@
 MACHINE ??= 'imx8mp-summitsom'
-DISTRO ?= 'summitsom-wayland'
+DISTRO ?= 'summitsom-generic'
 
 BB_DISKMON_DIRS ??= "\
     STOPTASKS,${TMPDIR},1G,100K \

@@ -4,8 +4,7 @@
 You can now run 'bitbake <target>'
 
 Common targets are:
-    image-summitsom-cmd
-    image-summitsom-weston
+    image-summitsom-generic
     image-summitsom-devel
     meta-toolchain
     meta-ide-support

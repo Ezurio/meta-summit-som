@@ -42,33 +42,33 @@ In addition to the standard Yocto Project system requirements, the [`repo`](http
     | Parameter     | Description |
     |---------------|-------------|
     | `<machine>`   | Machine name - there is currently only one supported machine name for the Summit SOM DVK (imx8mp-summitsom) |
-    | `<distro>`    | Distro name - there are currently three supported distro names for the Summit SOM DVK:<ul><li>`summitsom-cmd`</li><li>`summitsom-wayland` (default)</li><li>`summitsom-xwayland`</li></ul> |
+    | `<distro>`    | Distro name - there are currently two supported distro names for the Summit SOM DVK:<ul><li>`summitsom-generic` (default), Wayland only when the machine has a screen</li><li>`summitsom-xwayland`</li></ul> |
     | `-h`          | Show the script usage help info (optional) |
     | `<build-dir>` | Build directory |
 
-    For example, to setup the build environment for the Summit SOM DVK with Wayland support and use a build directory of `build`, use the following command:
+    For example, to setup the build environment for the Summit SOM DVK and use a build directory of `build`, use the following command:
 
     ```bash
-    MACHINE=imx8mp-summitsom DISTRO=summitsom-wayland source setup-environment build
+    MACHINE=imx8mp-summitsom DISTRO=summitsom-generic source setup-environment build
     ```
 
     **Note:** The first time the `setup-environment` script is run, the NXP Yocto BSP EULA is shown and must be read and accepted before continuing with development. On subsequent runs of the script, you do not need to specify the `MACHINE` and `DISTRO` parameters or accept the EULA. The settings can be specified at any time in the `<build-dir>/conf/local.conf` file.
 
-4. Build the image with `bitbake`. Presently, there are two supported images that can be built (and DVK):
+4. Build the image with `bitbake`. Presently, there is one supported image that can be built (and DVK):
 
     | Image Name            | Description                                                      |
     |-----------------------|------------------------------------------------------------------|
-    | `image-summitsom-cmd` | Summit SOM command line image                            |
+    | `image-summitsom-generic` | Summit SOM image, with Weston when the machine has a screen |
 
     To start the build, use the following command replacing `<image-name>` with the target image name:
     ```bash
     bitbake <image-name>
     ```
 
-    For example, to build the Summit SOM command line image, use:
+    For example, to build the Summit SOM image, use:
 
     ```bash
-    bitbake image-summitsom-cmd
+    bitbake image-summitsom-generic
     ```
 
 5. Wait for the build to complete and find the build artifacts. The build process can take a significant amount of time, and when complete, the build artifacts are available in the following directory:
