@@ -173,6 +173,9 @@ To enable overlay execute command as following:
 set-mode lvds-d-hdmi
 ```
 
+`set-mode` discovers overlays in both raw FIT images and i.MX9 AHAB-wrapped
+FIT images. It cannot list overlays from an encrypted FIT payload.
+
 Building Regulatory Test and Manufacturing Test support images:
 
 These images require regulatory tools packages that needs to be obtained 

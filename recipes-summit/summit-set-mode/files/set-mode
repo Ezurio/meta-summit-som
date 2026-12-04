@@ -3,7 +3,7 @@
 # Copyright (C) 2025 Ezurio
 
 die() {
-    echo "$1"
+    echo "$1" >&2
     exit 1
 }
 
@@ -30,8 +30,10 @@ case "${rootDevType:?}" in
         ;;
 esac
 
-# Retrieve all configurations from FIT Image
-confs=$(dumpimage -l "${kernel}" | grep -F 'Configuration')
+# The names of the configurations are strings of the FIT structure, which is
+# in the clear in the raw, the certificate or the AHAB wrapped FIT.
+confs=$(grep -a -o 'conf-[A-Za-z0-9_.+-]*\.dtbo\?' "${kernel}" | awk '!seen[$0]++') ||
+    die "No FIT configurations in ${kernel}"
 
 # Find default configuration
 default=$(echo "${confs}" | grep -m1 -o 'conf-.*\.dtb')

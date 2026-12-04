@@ -14,7 +14,6 @@ S = "${UNPACKDIR}"
 
 RDEPENDS:${PN} = "\
     libubootenv-bin \
-    u-boot-dumpimage \
     "
 
 do_install () {
