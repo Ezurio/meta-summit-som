@@ -16,7 +16,7 @@ Upstream-Status: Inappropriate Custom decision
  #define BL31_LIMIT			U(0x204E0000)
  
 -#define SAVED_DRAM_TIMING_BASE		U(0x2049C000)
-+#define SAVED_DRAM_TIMING_BASE		U(0x2049A000)
++#define SAVED_DRAM_TIMING_BASE		U(0x20498800)
  
  /* non-secure uboot base */
  /* TODO */
