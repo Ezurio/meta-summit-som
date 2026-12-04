@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 29 Nov 2026 15:30:00 -0500
+Subject: [PATCH] carbon-am62l: authenticate the kernel FIT with TIFS
+
+With CONFIG_SUMMIT_KERNEL_ROM_AUTH, U-Boot gives each image of the kernel FIT
+to TIFS as it loads it, with board_fit_image_post_process(), as the SPL does
+for the images of tispl.bin. TIFS authenticates the image, that has a TI x509
+certificate in front, with the key of the boot loader, and decrypts it if the
+certificate has the encryption extensions. This replaces the FIT signature of
+the kernel.
+
+Remove the dependency of FIT_IMAGE_POST_PROCESS on SOCFPGA_SECURE_VAB_AUTH.
+
+---
+diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
+index a5c95fd3101..66d3581214b 100644
+--- a/board/summit/carbon-am62l/Kconfig
++++ b/board/summit/carbon-am62l/Kconfig
+@@ -24,4 +24,16 @@ config SUMMIT_SDIO_PNP
+ 
+ 	  The fixup runs from ft_board_setup().
+ 
++config SUMMIT_KERNEL_ROM_AUTH
++	bool "Authenticate the kernel with TIFS instead of a FIT signature"
++	default y
++	select FIT_IMAGE_POST_PROCESS
++	help
++	  Authenticate each image of kernel.itb with TIFS in U-Boot, instead
++	  of a FIT signature. Each image has a TI x509 certificate in front,
++	  which TIFS verifies against the key of the boot loader. If the
++	  certificate has the encryption extensions, TIFS also decrypts the
++	  image with the SMEK of the device.
++
+ endif
+diff --git a/boot/Kconfig b/boot/Kconfig
+index 3c0a3f5d1c2..7b1e5a0c4d8 100644
+--- a/boot/Kconfig
++++ b/boot/Kconfig
+@@ -168,7 +168,6 @@ config FIT_BEST_MATCH
+ 
+ config FIT_IMAGE_POST_PROCESS
+ 	bool "Enable post-processing of FIT artifacts after loading by U-Boot"
+-	depends on SOCFPGA_SECURE_VAB_AUTH
+ 	help
+ 	  Allows doing any sort of manipulation to blobs after they got extracted
+ 	  from FIT images like stripping off headers or modifying the size of the
+-- 
+2.43.0

@@ -26,9 +26,12 @@ inherit ${@oe.utils.ifelse( \
 
 # Authenticate the kernel with the secure boot ROM instead of a FIT signature
 inherit ${@oe.utils.ifelse( \
-    d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1', \
-    'summit-kernel-fit-rom-auth', \
-    '')}
+    d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1' and 'k3' in (d.getVar('SOC_FAMILY') or '').split(':'), \
+    'summit-kernel-fit-rom-auth-ti', \
+    oe.utils.ifelse( \
+        d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1', \
+        'summit-kernel-fit-rom-auth', \
+        ''))}
 
 # The FIT do_deploy_fit deploys
 FIT_DEPLOY_SOURCE ?= "${B}/fitImage"
@@ -63,15 +66,22 @@ FIT_UBOOT_ENV ?= "${IMGDEPLOYDIR}/${IMAGE_ROOTFS_VERITY_NAME}.scr"
 # File with a kernel command line to put in /chosen/bootargs of each DTB in the
 # FIT, for boot flows without U-Boot, where the boot script does not run
 FIT_DTB_BOOTARGS_FILE ?= ""
+
+# Command that wraps the finished FIT, with its images, for the boot loaders that
+# authenticate it as one blob with a certificate, as in "<cmd> --input <file>
+# --output <file>". The result is fitImage.signed, which the class that sets it
+# makes FIT_DEPLOY_SOURCE.
+FIT_WRAP_CMD ?= ""
+
 FIT_SUPPORTED_INITRAMFS_FSTYPES ?= "squashfs-zst squashfs"
 
 # Keep the image data outside the FIT structure, so a boot loader only reads
 # the small header to find and verify the images. The SPL has to, with its
 # small heap. Each image starts on a block of the eMMC/SD card. Re-signing
 # must use the same options, or mkimage embeds the data again. NAND has no
-# blocks to align to. The secure boot ROM, which authenticates, and may
-# decrypt, the whole FIT, needs the data inside it, so the rom-auth class sets
-# this empty.
+# blocks to align to. The boot loaders that read the FIT as one blob (i.MX
+# secure boot ROM, K3 TIFS), see the rom-auth classes, take the data position
+# or offset from the end of the structure.
 FIT_EXTERNAL_DATA_OPTS ?= "-E ${@bb.utils.contains('MACHINE_FEATURES', 'nand', '', '-B 0x200', d)}"
 FIT_MKIMAGE_EXTRA_OPTS += "${FIT_EXTERNAL_DATA_OPTS}"
 UBOOT_MKIMAGE_SIGN_ARGS += "${FIT_EXTERNAL_DATA_OPTS}"
@@ -405,6 +415,10 @@ python do_compile_fit() {
 
     # Sign the FIT image if required
     root_node.run_mkimage_sign(fitname)
+
+    wrap_cmd = d.getVar('FIT_WRAP_CMD')
+    if wrap_cmd:
+        bb.process.run(wrap_cmd.split() + ['--input', fitname, '--output', fitname + '.signed'])
 }
 
 do_compile_fit[dirs] = "${B}"
