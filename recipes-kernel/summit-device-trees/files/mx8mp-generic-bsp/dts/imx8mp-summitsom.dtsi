@@ -127,22 +127,6 @@
 	cpu-supply = <&buck2>;
 };
 
-&cpu_alert0 {
-	temperature = <95000>;
-};
-
-&cpu_crit0 {
-	temperature = <105000>;
-};
-
-&soc_alert0 {
-	temperature = <95000>;
-};
-
-&soc_crit0 {
-	temperature = <105000>;
-};
-
 &i2c1 {
 	clock-frequency = <384000>;
 	pinctrl-names = "default";
