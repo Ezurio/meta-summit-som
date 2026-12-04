@@ -54,6 +54,12 @@ EXTRA_OEMAKE += " \
     KEY_PATH=${UBOOT_SIGN_KEYDIR}/${UBOOT_SIGN_KEYNAME}.key \
     "
 
+# A TI build from a shared external source tree leaves a stale -ti-g<hash>
+# .scmversion behind, which would override the version derived from git.
+do_compile:prepend() {
+    rm -f "${S}/.scmversion" "${B}/.scmversion"
+}
+
 do_compile:prepend:mx9-generic-bsp() {
     if ${@bb.utils.contains('MACHINE_FEATURES', 'optee', 'true', 'false', d)}; then
         ln -sf "${STAGING_LIBDIR}/firmware/tee-pager_v2.bin" "${B}/tee.bin"
