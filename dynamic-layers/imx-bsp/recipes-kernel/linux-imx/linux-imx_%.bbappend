@@ -48,6 +48,7 @@ SRC_URI:append:summitsom = " \
     file://0085-drm-imx-sec_mipi_dsim-defer-component_add-to-host-a.patch \
     file://0086-ASoC-fsl_sai-constrain-rates-to-MCLK-sources.patch \
     file://0098-of-net-add-nvmem-mac-offset.patch \
+    file://0099-clk-imx-pll14xx-Add-low-frequency-PLL-entries-and-i.MX8M-OPPs.patch \
     file://dts \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     ${KERNEL_CONFIG_SUMMIT} \
