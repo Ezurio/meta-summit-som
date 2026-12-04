@@ -34,12 +34,4 @@ do_configure:append() {
     echo "CONFIG_IMX_HAB=y" >> "${B}/.config"
     echo "CONFIG_SUMMIT_IMX_AUTO_CLOSE=y" >> "${B}/.config"
     echo "# CONFIG_IMX_HAB_CST is not set" >> "${B}/.config"
-
-    if [ "${SUMMIT_KERNEL_ROM_AUTH}" = "1" ]; then
-        # Explicit, as the defconfig values of the FIT signature stay otherwise
-        echo "CONFIG_SUMMIT_IMX_KERNEL_ROM_AUTH=y" >> "${B}/.config"
-        echo "# CONFIG_SUMMIT_IMX_KERNEL_FIT_SIG is not set" >> "${B}/.config"
-        echo "# CONFIG_FIT_SIGNATURE is not set" >> "${B}/.config"
-        echo "# CONFIG_SPL_FIT_SIGNATURE is not set" >> "${B}/.config"
-    fi
 }

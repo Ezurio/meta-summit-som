@@ -26,7 +26,7 @@ inherit ${@oe.utils.ifelse( \
 
 # Authenticate the kernel with the secure boot ROM instead of a FIT signature
 inherit ${@oe.utils.ifelse( \
-    d.getVar('SECURE_BOOT') == '1' and d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1', \
+    d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1', \
     'summit-kernel-fit-rom-auth', \
     '')}
 

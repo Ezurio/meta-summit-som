@@ -25,14 +25,6 @@ do_configure:append() {
     echo "CONFIG_AHAB_BOOT=y" >> "${B}/.config"
     echo "CONFIG_SUMMIT_IMX_AUTO_CLOSE=y" >> "${B}/.config"
 
-    if [ "${SUMMIT_KERNEL_ROM_AUTH}" = "1" ]; then
-        # Explicit, as the defconfig values of the FIT signature stay otherwise
-        echo "CONFIG_SUMMIT_IMX_KERNEL_ROM_AUTH=y" >> "${B}/.config"
-        echo "# CONFIG_SUMMIT_IMX_KERNEL_FIT_SIG is not set" >> "${B}/.config"
-        echo "# CONFIG_FIT_SIGNATURE is not set" >> "${B}/.config"
-        echo "# CONFIG_SPL_FIT_SIGNATURE is not set" >> "${B}/.config"
-    fi
-
     if [ "${UBOOT_AHAB_AUTO_LOCK}" = "1" ]; then
         echo "CONFIG_SUMMIT_IMX_AHAB_AUTO_LOCK=y" >> "${B}/.config"
     fi

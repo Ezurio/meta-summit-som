@@ -1,10 +1,13 @@
-# Sign the kernel FIT for the secure boot ROM of the SoC (HAB on i.MX8M, AHAB
-# on i.MX9), for boot loaders built with CONFIG_SUMMIT_IMX_KERNEL_ROM_AUTH. They
-# authenticate the kernel with the keys that signed the boot loader, instead of
-# with a FIT signature, so the FIT is not signed by mkimage.
+# Wrap the kernel FIT in the format of the boot ROM of the SoC (HAB on i.MX8M,
+# AHAB on i.MX9), for boot loaders built with CONFIG_SUMMIT_KERNEL_ROM_AUTH.
+# With SECURE_BOOT it is signed (and encrypted) with the keys that signed the
+# boot loader, instead of with a FIT signature, so the FIT is not signed by
+# mkimage. Without SECURE_BOOT the boot loader does not authenticate it, so
+# the FIT is only put in the same layout: an unsigned i.MX9 container made by
+# mkimage, and the plain FIT on i.MX8M.
 #
-# Inherited by summit-kernel-fitimage when SECURE_BOOT and SUMMIT_KERNEL_ROM_AUTH
-# are 1, for the hab4 and ahab machines. The signing is its own task between
+# Inherited by summit-kernel-fitimage when SUMMIT_KERNEL_ROM_AUTH is 1, for
+# the hab4 and ahab machines. The wrapping is its own task between
 # do_compile_fit and do_deploy_fit. It reads
 # the FIT that mkimage wrote and writes fitImage.signed, which do_deploy_fit
 # deploys as fitImage-${PN}, so a rerun never signs a signed file.
@@ -13,13 +16,17 @@ require conf/machine/include/summit-spsdk-family.inc
 # The SPSDK_HAB_* inputs, the same as of the boot loader
 require conf/machine/include/summit-hab4-keys.inc
 
-DEPENDS += "python3-spsdk-native"
-do_sign_kernel_fit[depends] += "python3-spsdk-native:do_populate_sysroot"
+SUMMIT_KERNEL_ROM_AUTH_TOOL = "${@'python3-spsdk-native' if d.getVar('SECURE_BOOT') == '1' else 'u-boot-tools-native'}"
+DEPENDS += "${SUMMIT_KERNEL_ROM_AUTH_TOOL}"
+do_sign_kernel_fit[depends] += "${SUMMIT_KERNEL_ROM_AUTH_TOOL}:do_populate_sysroot"
 
 FIT_DEPLOY_SOURCE = "${B}/fitImage.signed"
 
-# The ROM authenticates the whole FIT, so its images are inside it
-FIT_EXTERNAL_DATA_OPTS = ""
+# HAB authenticates the FIT as one blob, and the SPL reads it whole. The images
+# are at an absolute position in it, as the SPL does not know where the data
+# offsets start, the structure has to end before it.
+SUMMIT_KERNEL_ROM_AUTH_DATA_POSITION ?= "0x5400"
+FIT_EXTERNAL_DATA_OPTS:append:hab4 = " -p ${SUMMIT_KERNEL_ROM_AUTH_DATA_POSITION}"
 
 # Empty signs with the key of spsdk_ahab.yaml in SIG_KEY_PATH
 SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER ?= ""
@@ -33,13 +40,14 @@ FIT_KERNEL_SIGN_ENABLE = "0"
 # A new key or certificate signs again
 SUMMIT_KERNEL_ROM_AUTH_INPUTS:hab4 = "${SPSDK_HAB_SRK_TABLE}:True ${SPSDK_HAB_CSF_CERT}:True ${SPSDK_HAB_IMG_CERT}:True ${@'${SIG_SUPPORT_PATH}/dek.bin:True ${SIG_SUPPORT_PATH}/dek_blob.bin:True' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
 SUMMIT_KERNEL_ROM_AUTH_INPUTS:ahab = "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml:True"
-do_sign_kernel_fit[file-checksums] = "${SUMMIT_KERNEL_ROM_AUTH_INPUTS}"
+do_sign_kernel_fit[file-checksums] = "${@d.getVar('SUMMIT_KERNEL_ROM_AUTH_INPUTS') if d.getVar('SECURE_BOOT') == '1' else ''}"
 
 do_sign_kernel_fit[dirs] = "${B}"
 
-# The FIT is signed for the load address of the boot loader, CONFIG_SYS_LOAD_ADDR
+# The FIT is signed for the load address of the boot loader, CONFIG_SYS_LOAD_ADDR,
+# which is read from the config the boot loader deploys. The dependency on its
+# do_deploy covers a change of it, so it needs no file checksum.
 do_sign_kernel_fit[depends] += "virtual/bootloader:do_deploy"
-do_sign_kernel_fit[file-checksums] += "${DEPLOY_DIR_IMAGE}/u-boot-summit.config:True"
 
 python summit_kernel_rom_auth_load_addr() {
     import re
@@ -49,6 +57,10 @@ python summit_kernel_rom_auth_load_addr() {
     if not found:
         bb.fatal('No CONFIG_SYS_LOAD_ADDR in %s' % config)
     d.setVar('CONFIG_SYS_LOAD_ADDR', found.group(1))
+    # The shell of a task is parsed by bitbake, which has no $(( ))
+    load = int(found.group(1), 0)
+    d.setVar('SUMMIT_KERNEL_ROM_AUTH_CNTR_ADDR', '%#x' % (load + 0x2000))
+    d.setVar('SUMMIT_KERNEL_ROM_AUTH_ROOM', str(int(d.getVar('UBOOT_LOADADDRESS'), 0) - load))
 }
 do_sign_kernel_fit[prefuncs] += "summit_kernel_rom_auth_load_addr"
 
@@ -58,6 +70,12 @@ do_sign_kernel_fit() {
 }
 
 do_sign_kernel_fit:hab4() {
+    if [ "${SECURE_BOOT}" != "1" ]; then
+        # The boot loader runs the FIT at its start, with no HAB check
+        cp "${B}/fitImage" "${B}/fitImage.signed"
+        return
+    fi
+
     ${SUMMIT_KERNEL_ROM_AUTH_SETUP_ENV}
 
     ENCRYPT_OPT=""
@@ -79,32 +97,40 @@ do_sign_kernel_fit:hab4() {
 }
 
 do_sign_kernel_fit:ahab() {
-    ${SUMMIT_KERNEL_ROM_AUTH_SETUP_ENV}
-
-    if [ -n "${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER}" ]; then
-        SIGNER_OPT="--signer ${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER}"
+    if [ "${SECURE_BOOT}" != "1" ]; then
+        # The default container version puts the FIT at 0x2000, as SPSDK does
+        printf 'BOOT_FROM sd\nSOC_TYPE IMX9\nCONTAINER\nIMAGE a55 fitImage %s\n' \
+            "${SUMMIT_KERNEL_ROM_AUTH_CNTR_ADDR}" > "${B}/fitImage.container.cfg"
+        mkimage -T imx8image -n "${B}/fitImage.container.cfg" \
+            -d "${B}/fitImage" "${B}/fitImage.signed"
     else
-        SIGNER_OPT="--key-dir ${SIG_KEY_PATH}"
+        ${SUMMIT_KERNEL_ROM_AUTH_SETUP_ENV}
+
+        if [ -n "${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER}" ]; then
+            SIGNER_OPT="--signer ${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER}"
+        else
+            SIGNER_OPT="--key-dir ${SIG_KEY_PATH}"
+        fi
+        if [ -n "${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}" ]; then
+            SIGNER_OPT="$SIGNER_OPT --signer2 ${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}"
+        fi
+        if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
+            SIGNER_OPT="$SIGNER_OPT --encrypt"
+        fi
+        # shellcheck disable=SC2086 # the signer strings have no spaces
+        spsdk-kernel-fit-sign.py ahab \
+            --input "${B}/fitImage" \
+            --output "${B}/fitImage.signed" \
+            --address "${CONFIG_SYS_LOAD_ADDR}" \
+            --config "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml" \
+            --family "${SPSDK_FAMILY}" \
+            --cert-dir "${SIG_SUPPORT_PATH}/crts" \
+            $SIGNER_OPT
     fi
-    if [ -n "${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}" ]; then
-        SIGNER_OPT="$SIGNER_OPT --signer2 ${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}"
-    fi
-    if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
-        SIGNER_OPT="$SIGNER_OPT --encrypt"
-    fi
-    # shellcheck disable=SC2086 # the signer strings have no spaces
-    spsdk-kernel-fit-sign.py ahab \
-        --input "${B}/fitImage" \
-        --output "${B}/fitImage.signed" \
-        --address "${CONFIG_SYS_LOAD_ADDR}" \
-        --config "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml" \
-        --family "${SPSDK_FAMILY}" \
-        --cert-dir "${SIG_SUPPORT_PATH}/crts" \
-        $SIGNER_OPT
 
     # The container is loaded below the kernel load address, and the kernel is
     # copied there out of it, so the container must end before it.
-    room=$(( ${UBOOT_LOADADDRESS} - ${CONFIG_SYS_LOAD_ADDR} ))
+    room="${SUMMIT_KERNEL_ROM_AUTH_ROOM}"
     size=$(stat -c %s "${B}/fitImage.signed")
     if [ "$size" -gt "$room" ]; then
         bbfatal "The signed kernel FIT is $size bytes, over the $room bytes between its load address ${CONFIG_SYS_LOAD_ADDR} and the kernel at ${UBOOT_LOADADDRESS}"

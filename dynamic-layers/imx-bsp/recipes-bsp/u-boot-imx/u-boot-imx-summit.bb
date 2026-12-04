@@ -29,6 +29,15 @@ DEPENDS += "\
     "
 
 include ${@'u-boot-imx-summit-secure.inc' if 'summit-secure' in d.getVar('OVERRIDES').split(':') else ''}
+include ${@'u-boot-imx-summit-rom-auth.inc' if d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1' and d.getVar('SECURE_BOOT') != '1' and ({'ahab', 'hab4'} & set(d.getVar('OVERRIDES').split(':'))) else ''}
+
+# The defconfigs authenticate the kernel with the ROM, the FIT signature is
+# requested with SUMMIT_KERNEL_ROM_AUTH = "0"
+do_configure:append() {
+    if [ "${SUMMIT_KERNEL_ROM_AUTH}" != "1" ]; then
+        echo "CONFIG_SUMMIT_KERNEL_FIT_SIG=y" >> "${B}/.config"
+    fi
+}
 
 do_compile[depends] += " \
     ${@' '.join('%s:do_deploy' % r for r in '${IMX_EXTRA_FIRMWARE}'.split() )} \

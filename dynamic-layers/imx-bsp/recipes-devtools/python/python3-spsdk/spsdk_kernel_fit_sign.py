@@ -11,7 +11,8 @@ ahab  i.MX9. The FIT is the only image of a signed container, so the ELE can
       encrypted with --encrypt, with the encryption blob of the container
       in the config.
 
-The FIT must keep its images inside, no mkimage -E.
+For hab the file is signed as given, the IVT and CSF go after its end. For
+ahab the whole file, with any external data, is the image of the container.
 """
 
 from __future__ import annotations
@@ -53,19 +54,6 @@ def check_fit(data: bytes) -> None:
     """Reject input that is not a flattened device tree, which a FIT is."""
     if struct.unpack("<I", data[:4])[0] != FIT_MAGIC:
         raise SystemExit("error: the input is not a FIT image")
-
-
-def check_embedded(path: str) -> None:
-    """Reject a FIT with images outside its structure, which the ROM would not see."""
-    names = subprocess.run(
-        ["fdtget", "-l", path, "/images"], check=True, capture_output=True, text=True
-    ).stdout.split()
-    for name in names:
-        props = subprocess.run(
-            ["fdtget", "-p", path, f"/images/{name}"], check=True, capture_output=True, text=True
-        ).stdout.split()
-        if "data-size" in props or "data-position" in props:
-            raise SystemExit(f"error: image {name} has external data, build the FIT without mkimage -E")
 
 
 def hab_csf(
@@ -179,8 +167,10 @@ def dek_files(key_dir: str) -> tuple[str, str]:
 def sign_hab(args: argparse.Namespace) -> None:
     """Put the IVT and CSF after the FIT, padded to the 0x1000 the ROM wants.
 
-    The CSF covers the whole FIT and the IVT. U-Boot authenticates the file
-    with the IVT at its size less --csf-size.
+    The CSF covers the whole file, as given, and the IVT. U-Boot authenticates the file
+    with the IVT at its size less --csf-size. A FIT with external data, mkimage -E -p,
+    is one blob too: its size in the header becomes the one of the file, so the SPL
+    reads it whole, and the images are at their data-position in it.
 
     With --encrypt the CSF covers the head of the FIT and the IVT, and the CAAM
     decrypts the rest in place, which its MAC authenticates. The key and its blob
@@ -189,22 +179,25 @@ def sign_hab(args: argparse.Namespace) -> None:
     """
     fit = Path(args.input).read_bytes()
     check_fit(fit)
-    check_embedded(args.input)
 
     totalsize = struct.unpack(">I", fit[4:8])[0]
-    if any(fit[totalsize:]):
-        raise SystemExit("error: the FIT file has data after its structure")
-    fit = bytearray(fit[:totalsize])
+    # Zero padding after the structure is not data, the SPL finds the IVT after the structure
+    if not any(fit[totalsize:]):
+        fit = fit[:totalsize]
+    totalsize = len(fit)
+    fit = bytearray(fit)
     keys = dek_files(args.dek_dir) if args.encrypt else None
     blob_offset = 0
     if keys:
         blob_offset = (totalsize + 15) & ~15
         totalsize = blob_offset + DEK_BLOB_SIZE
         fit = fit.ljust(totalsize, b"\0")
-        fit[4:8] = struct.pack(">I", totalsize)
         fit[blob_offset : blob_offset + DEK_BLOB_SIZE] = (
             Path(keys[1]).read_bytes().ljust(DEK_BLOB_SIZE, b"\0")
         )
+    # The SPL reads the size of the FIT from its header and authenticates that much
+    # as one blob, so with external data the size is the one of the file
+    fit[4:8] = struct.pack(">I", totalsize)
     ivt_fit = (totalsize + HAB_ALIGN - 1) & ~(HAB_ALIGN - 1)
     data = bytearray(fit.ljust(ivt_fit + args.csf_size, b"\0"))
 
@@ -241,14 +234,13 @@ def local_signer(key: str, key_dir: str) -> str:
 
 
 def sign_ahab(args: argparse.Namespace) -> None:
-    """Wrap the FIT in a signed container, as its only image.
+    """Wrap the FIT, with its external data if any, in a signed container, as its only image.
 
     The image is at --image-offset, loaded to --address plus that, so U-Boot has
     the FIT in place when it loads the container to --address.
     """
     data = Path(args.input).read_bytes()
     check_fit(data)
-    check_embedded(args.input)
 
     container = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     family = args.family or container.pop("family")
