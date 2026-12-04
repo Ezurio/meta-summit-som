@@ -15,6 +15,11 @@ SRC_URI += "file://erase_data_emmc.sh file://erase_data.sh file://copy_partition
 SRC_URI:append:imx8mp-summitsom = " file://update_support.sh"
 SRC_URI:append:mx95-generic-bsp = " file://copy_qb_data.sh"
 
+# The TI falcon boot has no U-Boot (u-boot.img): tispl.bin, with BL31, OP-TEE
+# and DM only, is on the eMMC boot partition of each side, at EMMC_SPL_OFFSET.
+# uboot.env is the default environment the SPL reads the conf variable from.
+FILESEXTRAPATHS:prepend:ti-soc:summit-falcon = "${THISDIR}/files/ti-soc-falcon:"
+
 # Host tools only feed do_create_archive; DEPENDS would pull them into do_rootfs's hash.
 do_create_archive[depends] += "summit-image-tools:do_deploy"
 

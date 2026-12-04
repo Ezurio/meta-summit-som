@@ -3,6 +3,10 @@
 # BL31, OP-TEE and the kernel. The kernel DT goes to OP-TEE (for the DRAM size)
 # and to the kernel through BL31.
 #
+# On TI K3 the R5 SPL (tiboot3.bin) loads tispl.bin (BL31, OP-TEE, DM) from the
+# eMMC boot partition and the kernel FIT from the FAT partition. See
+# am6xx-carbon-falcon.inc.
+#
 # Machines that boot this way require this file. Recipes can use the
 # summit-falcon override for what differs.
 MACHINEOVERRIDES =. "summit-falcon:"
