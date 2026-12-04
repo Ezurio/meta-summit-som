@@ -7,12 +7,5 @@
 # summit-falcon override for what differs.
 MACHINEOVERRIDES =. "summit-falcon:"
 
-# The SPL does not decompress zstd
-FIT_KERNEL_COMP_ALG = "none"
-FIT_KERNEL_COMP_ALG_EXTENSION = ""
-
-# There is no U-Boot to apply the overlays
-FIT_EXTERNAL_DTB_OVERLAYS = "0"
-
 # There is no boot script to set the command line, the SPL gets it from the DT
 FIT_DTB_BOOTARGS_FILE = "${IMGDEPLOYDIR}/${IMAGE_ROOTFS_VERITY_NAME}.bootargs"

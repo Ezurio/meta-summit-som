@@ -8,7 +8,12 @@
 FIT_KERNEL_COMP_ALG ?= "gzip"
 FIT_KERNEL_COMP_ALG_EXTENSION ?= ".gz"
 
-DEPENDS += "${@bb.utils.contains("FIT_KERNEL_COMP_ALG", "zstd", "zstd-native", "", d)}"
+DEPENDS += "\
+	${@bb.utils.contains("FIT_KERNEL_COMP_ALG", "bzip2", "bzip2-native", "", d)} \
+	${@bb.utils.contains("FIT_KERNEL_COMP_ALG", "lzo", "lzop-native", "", d)} \
+	${@bb.utils.contains("FIT_KERNEL_COMP_ALG", "lz4", "lz4-native", "", d)} \
+	${@bb.utils.contains("FIT_KERNEL_COMP_ALG", "zstd", "zstd-native", "", d)} \
+	"
 
 # Kernel image type passed to mkimage (i.e. kernel kernel_noload...)
 UBOOT_MKIMAGE_KERNEL_TYPE ?= "kernel"
@@ -47,15 +52,26 @@ uboot_prep_kimage() {
 	[ -n "$vmlinux_path" ] && ${KERNEL_OBJCOPY} -O binary -R .note -R .comment -S "$vmlinux_path" "$linux_bin"
 
 	if [ "$linux_comp" != "none" ] ; then
-		if [ "$linux_comp" = "gzip" ] ; then
+		case "$linux_comp" in
+		gzip)
 			gzip -9 "$linux_bin"
-		elif [ "$linux_comp" = "lzo" ] ; then
+			;;
+		bzip2)
+			bzip2 -9 "$linux_bin"
+			;;
+		lzo)
 			lzop -9 "$linux_bin"
-		elif [ "$linux_comp" = "lzma" ] ; then
+			;;
+		lzma)
 			xz --format=lzma -f -6 "$linux_bin"
-		elif [ "$linux_comp" = "zstd" ] ; then
+			;;
+		lz4)
+			lz4 -9 "$linux_bin"
+			;;
+		zstd)
 			zstd -9 "$linux_bin"
-		fi
+			;;
+		esac
 		mv -f "$linux_bin$linux_suffix" "$linux_bin"
 	fi
 
