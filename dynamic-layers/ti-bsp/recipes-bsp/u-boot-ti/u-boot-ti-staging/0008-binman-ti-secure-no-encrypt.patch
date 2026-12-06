@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 6 Dec 2026 07:29:21 -0500
+Subject: [PATCH] binman: ti-secure: add the no-encrypt property
+
+With the encryption key given, every ti-secure and ti-secure-rom entry
+encrypts its content. no-encrypt keeps the content of an entry in the clear,
+and leaves the certificate without the encryption extensions, for content
+that is not to be decrypted by TIFS, or that is encrypted already.
+
+Without the property the output is the same as before.
+
+Upstream-Status: Pending
+---
+ tools/binman/etype/ti_secure.py                |  2 ++
+ tools/binman/etype/ti_secure_rom.py            |  2 ++
+ tools/binman/etype/x509_cert.py                |  8 +++++---
+ tools/binman/ftest.py                          | 11 +++++++++++
+ .../test/vendor/ti_secure_no_encrypt.dts       | 18 ++++++++++++++++++
+ 5 files changed, 38 insertions(+), 3 deletions(-)
+ create mode 100644 tools/binman/test/vendor/ti_secure_no_encrypt.dts
+
+diff --git a/tools/binman/etype/ti_secure.py b/tools/binman/etype/ti_secure.py
+index f1b21c8b4ab..30626e8ca6c 100644
+--- a/tools/binman/etype/ti_secure.py
++++ b/tools/binman/etype/ti_secure.py
+@@ -59,6 +59,8 @@ class Entry_ti_secure(Entry_x509_cert):
+           with encryption: derive the AES key from the encryption key with
+           HKDF and a salt that is stored in the certificate, instead of using
+           the key as it is
++        - no-encrypt: Boolean property, do not encrypt the content even with
++          'ti-enc-key-path', for content with images that are encrypted already
+         - auth-in-place: This is an integer field that contains two pieces
+           of information:
+ 
+diff --git a/tools/binman/etype/ti_secure_rom.py b/tools/binman/etype/ti_secure_rom.py
+index 84aab322ac2..41cced5e29b 100644
+--- a/tools/binman/etype/ti_secure_rom.py
++++ b/tools/binman/etype/ti_secure_rom.py
+@@ -39,6 +39,8 @@ class Entry_ti_secure_rom(Entry_x509_cert):
+         - ti-enc-derive-key: Entry argument or boolean property 'derive-key',
+           with encryption: derive the AES key from the encryption key with
+           HKDF and a salt that is stored in the certificate
++        - no-encrypt: Boolean property, do not encrypt even with
++          'ti-enc-key-path'
+ 
+     The following properties are only for generating a combined bootflow binary:
+         - sysfw-inner-cert: boolean if binary contains sysfw inner certificate
+diff --git a/tools/binman/etype/x509_cert.py b/tools/binman/etype/x509_cert.py
+index f020fc43a54..64cce499f31 100644
+--- a/tools/binman/etype/x509_cert.py
++++ b/tools/binman/etype/x509_cert.py
+@@ -76,12 +76,14 @@ class Entry_x509_cert(Entry_collection):
+         """Read the arguments that select the encryption of the content
+ 
+         Sets self.encrypt if the 'ti-enc-key-path' entry argument names the
+-        encryption key, and self.derive_key if the AES key is to be derived
+-        with HKDF ('derive-key' property or 'ti-enc-derive-key' entry argument)
++        encryption key, unless the node has the 'no-encrypt' property, and
++        self.derive_key if the AES key is to be derived with HKDF
++        ('derive-key' property or 'ti-enc-derive-key' entry argument)
+         """
+         self.enc_key_fname = self.GetEntryArgsOrProps(
+             [EntryArg('ti-enc-key-path', str)])[0]
+-        self.encrypt = bool(self.enc_key_fname)
++        self.encrypt = (bool(self.enc_key_fname) and
++                        not fdt_util.GetBool(self._node, 'no-encrypt'))
+         self.derive_key = (fdt_util.GetBool(self._node, 'derive-key') or
+                            bool(self.GetArg('ti-enc-derive-key')))
+ 
+diff --git a/tools/binman/ftest.py b/tools/binman/ftest.py
+index 05c504811c1..c902f124201 100644
+--- a/tools/binman/ftest.py
++++ b/tools/binman/ftest.py
+@@ -7213,6 +7213,17 @@ fdt         fdtmap                Extract the devicetree blob from the fdtmap
+                                    entry_args=entry_args)[0]
+         self.assertGreater(len(data), len(TI_UNSECURE_DATA))
+ 
++    def testPackTiSecureNoEncrypt(self):
++        """Test that the no-encrypt property keeps the content in the clear"""
++        TestFunctional._MakeInputFile('ti_enc.key', bytes(range(32)))
++        entry_args = {
++            'keyfile': self.TestFile('key.key'),
++            'ti-enc-key-path': 'ti_enc.key',
++        }
++        data = self._DoReadFileDtb('vendor/ti_secure_no_encrypt.dts',
++                                   entry_args=entry_args)[0]
++        self.assertEqual(TI_UNSECURE_DATA, data[-len(TI_UNSECURE_DATA):])
++
+     def testPackTiSecureFirewall(self):
+         """Test that an image with a TI secured binary can be created"""
+         keyfile = self.TestFile('key.key')
+diff --git a/tools/binman/test/vendor/ti_secure_no_encrypt.dts b/tools/binman/test/vendor/ti_secure_no_encrypt.dts
+new file mode 100644
+index 00000000000..02a8464d0b6
+--- /dev/null
++++ b/tools/binman/test/vendor/ti_secure_no_encrypt.dts
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: GPL-2.0+
++
++/dts-v1/;
++
++/ {
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	binman {
++		ti-secure {
++			content = <&unsecure_binary>;
++			no-encrypt;
++		};
++		unsecure_binary: blob-ext {
++			filename = "ti_unsecure.bin";
++		};
++	};
++};

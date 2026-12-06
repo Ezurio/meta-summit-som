@@ -1,0 +1,184 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 6 Dec 2026 07:30:40 -0500
+Subject: [PATCH] carbon_am62l: authenticate the kernel FIT with TIFS
+
+CONFIG_SUMMIT_KERNEL_ROM_AUTH, the default, authenticates kernel.itb with the
+keys that signed the boot loader instead of a FIT signature, so that it can
+also be decrypted. SUMMIT_KERNEL_FIT_SIG selects the FIT signature instead,
+and K3 only selects FIT_SIGNATURE without the ROM authentication.
+
+U-Boot has the auth_ti_fit command, CMD_SUMMIT_AUTH_TI_FIT, that the boot
+script runs on the kernel FIT it loaded, before it sources it. The FIT is
+behind a TI x509 certificate, which TIFS verifies, and decrypts with the SMEK
+of the device when the certificate has the encryption extensions. The command
+sets "loadaddr" to the FIT, as auth_cntr does for the i.MX9 container. The
+Falcon SPL does the same with SPL_SUMMIT_LOAD_AUTH_FIT, and calls
+board_fit_authenticated_image() instead of board_fit_image_post_process(),
+so SPL_FIT_IMAGE_POST_PROCESS is selected when the SPL boots the kernel.
+
+Upstream-Status: Inappropriate [Summit secure boot specific]
+---
+ arch/arm/Kconfig                   |  2 +-
+ board/summit/carbon-am62l/Kconfig  | 28 ++++++++++++++
+ board/summit/carbon-am62l/Makefile |  5 ++-
+ board/summit/common/auth-ti-fit.c  | 61 ++++++++++++++++++++++++++++++
+ include/env/summit/common.env      |  6 +++
+ 5 files changed, 100 insertions(+), 2 deletions(-)
+ create mode 100644 board/summit/common/auth-ti-fit.c
+
+diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
+index 037d8b07535..a0f4d487ae1 100644
+--- a/arch/arm/Kconfig
++++ b/arch/arm/Kconfig
+@@ -832,7 +832,7 @@ config ARCH_K3
+ 	select SUPPORT_SPL
+ 	select FIT
+ 	select REGEX
+-	select FIT_SIGNATURE if ARM64
++	select FIT_SIGNATURE if ARM64 && !SUMMIT_KERNEL_ROM_AUTH
+ 	select DMA_ADDR_T_64BIT
+ 	select LTO
+ 	select SPL_USE_TINY_PRINTF_POINTER_SUPPORT if SPL_USE_TINY_PRINTF && DFU && CPU_V7R
+diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
+index fc3e65d4125..eeef2a27b2b 100644
+--- a/board/summit/carbon-am62l/Kconfig
++++ b/board/summit/carbon-am62l/Kconfig
+@@ -32,6 +32,34 @@ config SUMMIT_SDIO_PNP
+ 	  Bluetooth nodes of that radio, and the Wi-Fi interfaces are
+ 	  disabled if no radio is found.
+ 
++config SUMMIT_KERNEL_ROM_AUTH
++	bool "Authenticate the kernel with the secure ROM or firmware instead of a FIT signature"
++	depends on ARCH_K3
++	depends on !SUMMIT_KERNEL_FIT_SIG
++	default y
++	select SPL_FIT_IMAGE_POST_PROCESS if SPL_OS_BOOT
++	help
++		Authenticate the kernel with the keys that signed the boot
++		loader, instead of a FIT signature, so that it can also be
++		decrypted. This is the default, SUMMIT_KERNEL_FIT_SIG
++		selects the FIT signature instead.
++
++		TI K3: the FIT is behind a TI x509 certificate, which TIFS
++		verifies. With the encryption extensions it decrypts the FIT
++		with the SMEK of the device, so the FIT is one blob. The Falcon
++		SPL does it with SPL_SUMMIT_LOAD_AUTH_FIT, U-Boot with the
++		auth_ti_fit command (CMD_SUMMIT_AUTH_TI_FIT), as the boot
++		script does before it boots the FIT.
++
++config CMD_SUMMIT_AUTH_TI_FIT
++	bool "auth_ti_fit command"
++	depends on CMDLINE && ARCH_K3 && SUMMIT_KERNEL_ROM_AUTH
++	default y
++	help
++		Enables the "auth_ti_fit" command: authenticates the FIT behind
++		a TI certificate in memory with TIFS, and sets "loadaddr" to the
++		FIT. As "auth_cntr" does for the i.MX9 container.
++
+ config SUMMIT_KERNEL_FIT_SIG
+ 	bool "Authenticate the kernel with a FIT signature"
+ 	depends on ARCH_K3
+diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
+index 33472f44c3d..efa488d212b 100644
+--- a/board/summit/carbon-am62l/Makefile
++++ b/board/summit/carbon-am62l/Makefile
+@@ -7,7 +7,10 @@ obj-y	+= carbon-am62l.o ../common/k3-common.o
+ obj-$(CONFIG_$(PHASE_)NVMEM) += ../common/eeprom-common.o
+ obj-$(CONFIG_$(PHASE_)SUMMIT_SDIO_PNP) += ../common/sdio-pnp.o
+ obj-$(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT) += ../common/spl-fit-blob.o
+-obj-$(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT) += ../common/ti-cert.o
++obj-$(CONFIG_CMD_SUMMIT_AUTH_TI_FIT) += ../common/auth-ti-fit.o
++ifneq ($(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT)$(CONFIG_CMD_SUMMIT_AUTH_TI_FIT),)
++obj-y += ../common/ti-cert.o
++endif
+ 
+ ifndef CONFIG_XPL_BUILD
+ obj-$(CONFIG_CMD_SUMMIT_MAC) += ../common/mac-cmd.o
+diff --git a/board/summit/common/auth-ti-fit.c b/board/summit/common/auth-ti-fit.c
+new file mode 100644
+index 00000000000..6c6f1cbc239
+--- /dev/null
++++ b/board/summit/common/auth-ti-fit.c
+@@ -0,0 +1,61 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * "auth_ti_fit" command: authenticate with TIFS the FIT that is behind a TI
++ * certificate in memory, as a whole. TIFS decrypts it too, with the encryption
++ * extensions, and removes the certificate.
++ */
++
++#include <command.h>
++#include <env.h>
++#include <image.h>
++#include <mapmem.h>
++#include <vsprintf.h>
++#include <linux/libfdt.h>
++#include <mach/security.h>
++#include <summit/ti-cert.h>
++
++static int do_auth_ti_fit(struct cmd_tbl *cmdtp, int flag, int argc,
++			  char *const argv[])
++{
++	size_t cert_len, image_size, size;
++	void *file, *fit;
++	ulong addr;
++
++	if (argc != 2)
++		return CMD_RET_USAGE;
++
++	addr = hextoul(argv[1], NULL);
++	file = map_sysmem(addr, 0);
++
++	if (!summit_ti_cert_detected(file)) {
++		printf("No TI certificate at %lx\n", addr);
++		return CMD_RET_FAILURE;
++	}
++
++	cert_len = summit_ti_cert_length(file);
++	if (cert_len > SUMMIT_TI_CERT_MAX_LEN ||
++	    summit_ti_cert_image_size(file, cert_len, &image_size)) {
++		printf("Bad TI certificate at %lx\n", addr);
++		return CMD_RET_FAILURE;
++	}
++
++	size = cert_len + image_size;
++
++	/* TIFS authenticates the FIT in place, and removes the certificate */
++	fit = file;
++	ti_secure_image_check_binary(&fit, &size);
++	ti_secure_image_post_process(&fit, &size);
++	if (!size || fdt_check_header(fit) || fdt_totalsize(fit) > size) {
++		printf("Not a FIT behind the TI certificate\n");
++		return CMD_RET_FAILURE;
++	}
++
++	return env_set_hex("loadaddr", map_to_sysmem(fit)) ? CMD_RET_FAILURE :
++							      CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(auth_ti_fit, 2, 0, do_auth_ti_fit,
++	   "authenticate the FIT behind a TI certificate with TIFS",
++	   "addr\n"
++	   "    - authenticate the FIT at addr in place, and decrypt it, and set\n"
++	   "      loadaddr to the FIT without the certificate");
+diff --git a/include/env/summit/common.env b/include/env/summit/common.env
+index 04482e9b561..a2408cd4004 100644
+--- a/include/env/summit/common.env
++++ b/include/env/summit/common.env
+@@ -41,9 +41,15 @@ loadimage=
+ 	if test -z "${mmcdev}"; then
+ 		ubi part ubi;
+ 		ubi read ${loadaddr} kernel_${bootside} &&
++#if defined(CONFIG_SUMMIT_KERNEL_ROM_AUTH) && defined(CONFIG_ARCH_K3)
++			auth_ti_fit ${loadaddr} &&
++#endif
+ 			source ${loadaddr} || reset;
+ 	elif test -e mmc ${mmcdev}:${bootvol} kernel.itb; then
+ 		load mmc ${mmcdev}:${bootvol} ${loadaddr} kernel.itb &&
++#if defined(CONFIG_SUMMIT_KERNEL_ROM_AUTH) && defined(CONFIG_ARCH_K3)
++			auth_ti_fit ${loadaddr} &&
++#endif
+ 			source ${loadaddr} || reset;
+ 	elif test -e mmc ${mmcdev}:${bootvol} fitImage; then
+ 		load mmc ${mmcdev}:${bootvol} ${loadaddr} fitImageVerity.bin &&

@@ -1,0 +1,617 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 6 Dec 2026 07:30:11 -0500
+Subject: [PATCH] carbon_am62l: authenticate the u-boot.img FIT with TIFS as a
+ whole
+
+CONFIG_SPL_SUMMIT_LOAD_AUTH_FIT: the FIT of u-boot.img is one blob behind a
+TI x509 certificate, with the data of the images external to the FIT
+structure. TIFS authenticates it, and decrypts it with the SMEK when the
+certificate has the encryption extensions, so the images have no certificate
+of their own. The SPL reads the blob from the device in spl_board_load_fit(),
+has TIFS authenticate it in place, and loads the images from memory. It
+checks neither the FIT signature, nor the hashes, and calls
+board_fit_authenticated_image() instead of board_fit_image_post_process(),
+which only handles an inner certificate: on K3 it handles the one that is
+left to decrypt the image.
+
+The binman description of u-boot.img puts the FIT behind a ti-secure entry
+and the images no longer have their own. The defconfig enables the option and
+sets CONFIG_SYS_LOAD_ADDR to 0x83000000.
+
+tispl.bin is already signed as a whole by the ROM and is not changed.
+
+Upstream-Status: Inappropriate [Summit secure boot specific]
+---
+ arch/arm/dts/k3-am62l-carbon-binman.dtsi |  18 ++
+ arch/arm/mach-k3/common.c                |  11 ++
+ arch/arm/mach-k3/include/mach/security.h |   2 +
+ arch/arm/mach-k3/security.c              |   2 +-
+ board/summit/carbon-am62l/Kconfig        |  11 ++
+ board/summit/carbon-am62l/Makefile       |   2 +
+ board/summit/common/spl-fit-blob.c       | 221 +++++++++++++++++++++++
+ board/summit/common/ti-cert.c            | 114 ++++++++++++
+ configs/carbon_am62l_defconfig           |   3 +-
+ include/summit/spl-fit.h                 |  24 +++
+ include/summit/ti-cert.h                 |  36 ++++
+ 11 files changed, 442 insertions(+), 2 deletions(-)
+ create mode 100644 board/summit/common/spl-fit-blob.c
+ create mode 100644 board/summit/common/ti-cert.c
+ create mode 100644 include/summit/spl-fit.h
+ create mode 100644 include/summit/ti-cert.h
+
+diff --git a/arch/arm/dts/k3-am62l-carbon-binman.dtsi b/arch/arm/dts/k3-am62l-carbon-binman.dtsi
+index b3fff6df601..6a550c71268 100644
+--- a/arch/arm/dts/k3-am62l-carbon-binman.dtsi
++++ b/arch/arm/dts/k3-am62l-carbon-binman.dtsi
+@@ -174,8 +174,22 @@
+ 		filename = "u-boot.img";
+ 		pad-byte = <0xff>;
+ 
++#ifdef CONFIG_SPL_SUMMIT_LOAD_AUTH_FIT
++		/* The ROM authenticates, and decrypts with an encryption key, the whole FIT */
++		ti-secure {
++			content = <&u_boot_fit>;
++			keyfile = "custMpk.pem";
++		};
++
++		u_boot_fit: fit {
++#else
+ 		fit {
++#endif
+ 			description = "U-Boot fitImage for AM62Lx Carbon";
++#ifdef CONFIG_SPL_SUMMIT_LOAD_AUTH_FIT
++			/* The data of the images follows the FIT structure, which stays small */
++			fit,external-offset = <0>;
++#endif
+ 
+ 			images {
+ 				uboot {
+@@ -186,10 +200,12 @@
+ 					compression = "none";
+ 					load = <CONFIG_TEXT_BASE>;
+ 
++#ifndef CONFIG_SPL_SUMMIT_LOAD_AUTH_FIT
+ 					ti-secure {
+ 						content = <&u_boot_nodtb>;
+ 						keyfile = "custMpk.pem";
+ 					};
++#endif
+ 
+ 					u_boot_nodtb: blob {
+ 						filename = "u-boot-nodtb.bin";
+@@ -205,10 +221,12 @@
+ 					type = "flat_dt";
+ 					arch = "arm";
+ 					compression = "none";
++#ifndef CONFIG_SPL_SUMMIT_LOAD_AUTH_FIT
+ 					ti-secure {
+ 						content = <&am62lx_carbon_dtb>;
+ 						keyfile = "custMpk.pem";
+ 					};
++#endif
+ 					am62lx_carbon_dtb: blob-ext {
+ 						filename = "u-boot.dtb";
+ 					};
+diff --git a/arch/arm/mach-k3/common.c b/arch/arm/mach-k3/common.c
+index 44385a46369..cb67e2f8bf4 100644
+--- a/arch/arm/mach-k3/common.c
++++ b/arch/arm/mach-k3/common.c
+@@ -163,6 +163,17 @@ void board_fit_image_post_process(const void *fit, int node, void **p_image,
+ 	ti_secure_image_check_binary(p_image, p_size);
+ 	ti_secure_image_post_process(p_image, p_size);
+ }
++
++/* The FIT was authenticated as a whole, an image is only behind a certificate to decrypt it */
++void board_fit_authenticated_image(const void *fit, int node, void **p_image,
++				   size_t *p_size)
++{
++	if (!ti_secure_cert_detected(*p_image))
++		return;
++
++	ti_secure_image_check_binary(p_image, p_size);
++	ti_secure_image_post_process(p_image, p_size);
++}
+ #endif
+ 
+ #ifndef CONFIG_SYSRESET
+diff --git a/arch/arm/mach-k3/include/mach/security.h b/arch/arm/mach-k3/include/mach/security.h
+index f233cf63b57..d64cc6b5d6d 100644
+--- a/arch/arm/mach-k3/include/mach/security.h
++++ b/arch/arm/mach-k3/include/mach/security.h
+@@ -8,6 +8,8 @@
+ 
+ #include <linux/types.h>
+ 
++bool ti_secure_cert_detected(void *p_image);
++void ti_secure_image_check_binary(void **p_image, size_t *p_size);
+ void ti_secure_image_post_process(void **p_image, size_t *p_size);
+ 
+ void ti_secure_image_replay_cert(void **p_image, size_t *p_size);
+\ No newline at end of file
+diff --git a/arch/arm/mach-k3/security.c b/arch/arm/mach-k3/security.c
+index a0cdbcd39b6..4223ce16b41 100644
+--- a/arch/arm/mach-k3/security.c
++++ b/arch/arm/mach-k3/security.c
+@@ -20,7 +20,7 @@
+ 
+ #include "common.h"
+ 
+-static bool ti_secure_cert_detected(void *p_image)
++bool ti_secure_cert_detected(void *p_image)
+ {
+ 	/* Primitive certificate detection, check for DER starting with
+ 	 * two 4-Octet SEQUENCE tags
+diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
+index 363725f61da..f16421d863f 100644
+--- a/board/summit/carbon-am62l/Kconfig
++++ b/board/summit/carbon-am62l/Kconfig
+@@ -32,4 +32,15 @@ config SUMMIT_SDIO_PNP
+ 	  Bluetooth nodes of that radio, and the Wi-Fi interfaces are
+ 	  disabled if no radio is found.
+ 
++config SPL_SUMMIT_LOAD_AUTH_FIT
++	bool "Load a FIT that the boot ROM authenticates and decrypts as one blob"
++	depends on SPL_LOAD_FIT && ARCH_K3
++	help
++	  Load the images of a FIT, which the boot ROM authenticates, and
++	  decrypts, in memory, so there is no FIT signature or hash to check
++	  and no image to decrypt again. The FIT is read as one blob behind a
++	  TI certificate, which TIFS authenticates, and decrypts with the
++	  encryption extensions, in place. A FIT with no certificate is
++	  loaded as it is.
++
+ endif
+diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
+index 492dbe4f4bc..33472f44c3d 100644
+--- a/board/summit/carbon-am62l/Makefile
++++ b/board/summit/carbon-am62l/Makefile
+@@ -6,6 +6,8 @@
+ obj-y	+= carbon-am62l.o ../common/k3-common.o
+ obj-$(CONFIG_$(PHASE_)NVMEM) += ../common/eeprom-common.o
+ obj-$(CONFIG_$(PHASE_)SUMMIT_SDIO_PNP) += ../common/sdio-pnp.o
++obj-$(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT) += ../common/spl-fit-blob.o
++obj-$(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT) += ../common/ti-cert.o
+ 
+ ifndef CONFIG_XPL_BUILD
+ obj-$(CONFIG_CMD_SUMMIT_MAC) += ../common/mac-cmd.o
+diff --git a/board/summit/common/spl-fit-blob.c b/board/summit/common/spl-fit-blob.c
+new file mode 100644
+index 00000000000..be3672711ac
+--- /dev/null
++++ b/board/summit/common/spl-fit-blob.c
+@@ -0,0 +1,221 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Load a FIT that the boot ROM, HAB or TIFS authenticates, and decrypts: as
++ * one blob for the first image of an i.MX container or a FIT with an IVT and
++ * CSF after it, with no hash to check or image to decrypt left once it is in
++ * memory, or on K3 a FIT behind a TI certificate
++ */
++
++#include <errno.h>
++#include <image.h>
++#include <mapmem.h>
++#include <spl.h>
++#include <summit/spl-fit.h>
++#ifdef CONFIG_ARCH_IMX8M
++#include <asm/mach-imx/hab.h>
++#endif
++#ifdef CONFIG_ARCH_K3
++#include <mach/security.h>
++#include <summit/ti-cert.h>
++#include <asm/cache.h>
++#endif
++#include <linux/libfdt.h>
++
++#if defined(CONFIG_SPL_LOAD_IMX_CONTAINER) || defined(CONFIG_ARCH_IMX8M) || \
++	defined(CONFIG_ARCH_K3)
++struct spl_fit_blob {
++	void *fit;	/* the FIT, with the data of its images that is not in its structure */
++	ulong size;
++};
++
++/* Everything comes from the blob, nothing is read from the media again */
++static ulong spl_fit_blob_read(struct spl_load_info *load, ulong offset,
++			       ulong size, void *buf)
++{
++	struct spl_fit_blob *blob = load->priv;
++
++	if (offset > blob->size || size > blob->size - offset)
++		return 0;
++
++	if (buf != blob->fit + offset)
++		memmove(buf, blob->fit + offset, size);
++
++	return size;
++}
++
++#if defined(CONFIG_SPL_LOAD_IMX_CONTAINER) || defined(CONFIG_ARCH_IMX8M)
++/*
++ * The size of the FIT, with the data of its images that is not in its
++ * structure: at the data-position of an image, or at its data-offset from where
++ * spl_load_simple_fit() puts the external data. The FIT is at least min_end.
++ */
++static int spl_fit_blob_size(const void *fit, ulong min_end, ulong *size)
++{
++	ulong ext_data = ALIGN(board_spl_fit_size_align(ALIGN(fdt_totalsize(fit), 4)), 4);
++	ulong end = min_end;
++	int images, node;
++
++	images = fdt_path_offset(fit, "/images");
++	if (images < 0)
++		return images;
++
++	fdt_for_each_subnode(node, fit, images) {
++		u32 start, len;
++
++		if (fit_image_get_data_size(fit, node, &len))
++			continue;
++
++		if (!fit_image_get_data_position(fit, node, &start))
++			end = max(end, (ulong)start + len);
++		else if (!fit_image_get_data_offset(fit, node, &start))
++			end = max(end, ext_data + start + len);
++	}
++
++	*size = end;
++
++	return 0;
++}
++#endif
++
++/* Load the images of the FIT in memory, which is authenticated */
++static int spl_load_fit_blob(struct spl_image_info *spl_image, void *fit,
++			     ulong size)
++{
++	struct spl_fit_blob blob = { .fit = fit, .size = size };
++	struct spl_load_info load;
++
++	spl_load_init(&load, spl_fit_blob_read, &blob, 1);
++	spl_load_fit_authenticated(&load);
++
++	return spl_load_simple_fit(spl_image, &load, 0, fit);
++}
++#endif
++
++#ifdef CONFIG_SPL_LOAD_IMX_CONTAINER
++int spl_board_imx_container_loaded(struct spl_image_info *spl_image)
++{
++	void *fit;
++	ulong size;
++	int ret;
++
++	/* The container loader put its first image, authenticated, at the load address */
++	fit = map_sysmem(spl_image->load_addr, 0);
++	if (fdt_check_header(fit))
++		return 0;
++
++	/* The container has the data of the images, after the structure */
++	ret = spl_fit_blob_size(fit,
++				ALIGN(board_spl_fit_size_align(ALIGN(fdt_totalsize(fit), 4)), 4),
++				&size);
++	if (ret)
++		return ret;
++
++	return spl_load_fit_blob(spl_image, fit, size);
++}
++#endif
++
++#ifdef CONFIG_ARCH_IMX8M
++#ifdef CONFIG_IMX_HAB
++#define HAB_CSF_ROOM	CONFIG_CSF_SIZE
++#else
++#define HAB_CSF_ROOM	0
++#endif
++
++/*
++ * Loads a FIT that HAB authenticates as one blob: reads the FIT with its IVT
++ * and CSF into memory, has HAB authenticate and decrypt it in place, then
++ * loads its images from that memory.
++ */
++int spl_board_load_fit(struct spl_image_info *spl_image,
++		       struct spl_load_info *info, ulong offset)
++{
++	ulong ivt_offset, size, aligned;
++	struct fdt_header *hdr;
++	void *buf;
++
++	/* The header of the FIT is in the clear, it has the size of the blob */
++	buf = board_spl_fit_buffer_addr(0, 0, 1);
++	if (info->read(info, offset, ALIGN(sizeof(*hdr), spl_get_bl_len(info)),
++		       buf) < sizeof(*hdr))
++		return -EIO;
++
++	if (fdt_check_header(buf))
++		return -ENOENT;
++
++	/* The structure first, to find where the data of the images ends */
++	size = ALIGN(fdt_totalsize(buf), spl_get_bl_len(info));
++	if (size > CONFIG_SYS_BOOTM_LEN ||
++	    info->read(info, offset, size, buf) < fdt_totalsize(buf))
++		return -EIO;
++
++	if (spl_fit_blob_size(buf, fdt_totalsize(buf), &size))
++		return -EINVAL;
++
++	/* Without HAB the FIT is the plain one, with no IVT and CSF after it */
++	ivt_offset = ALIGN(size, 0x1000);
++	if (IS_ENABLED(CONFIG_IMX_HAB))
++		size = ivt_offset + HAB_CSF_ROOM;
++	if (size > CONFIG_SYS_BOOTM_LEN)
++		panic("spl: ERROR: image too big\n");
++
++	/* The whole blob, with the IVT and the CSF, in one read */
++	aligned = ALIGN(size, spl_get_bl_len(info));
++	if (info->read(info, offset, aligned, buf) < size)
++		return -EIO;
++
++	if (IS_ENABLED(CONFIG_IMX_HAB) &&
++	    imx_hab_authenticate_image((uintptr_t)buf, size, ivt_offset))
++		panic("spl: ERROR: image authentication unsuccessful\n");
++
++	return spl_load_fit_blob(spl_image, buf, size);
++}
++#endif
++
++#ifdef CONFIG_ARCH_K3
++/*
++ * A FIT behind a TI certificate, as one blob: the file is read to memory, where
++ * TIFS authenticates it in place, and decrypts it with the encryption
++ * extensions, which removes the certificate. The images are then loaded from
++ * memory, with no hash to check or image to decrypt left.
++ */
++int spl_board_load_fit(struct spl_image_info *spl_image,
++		       struct spl_load_info *info, ulong offset)
++{
++	ulong bl_len = spl_get_bl_len(info);
++	size_t cert_len, image_size, size;
++	void *buf, *fit;
++	int ret;
++
++	buf = map_sysmem(ALIGN(CONFIG_SYS_LOAD_ADDR, ARCH_DMA_MINALIGN), 0);
++
++	/* The certificate, the other FITs are not for this loader */
++	if (info->read(info, offset, ALIGN(SUMMIT_TI_CERT_HDR_LEN, bl_len), buf) <
++	    SUMMIT_TI_CERT_HDR_LEN || !summit_ti_cert_detected(buf))
++		return -ENOSYS;
++
++	cert_len = summit_ti_cert_length(buf);
++	if (cert_len > SUMMIT_TI_CERT_MAX_LEN ||
++	    info->read(info, offset, ALIGN(cert_len, bl_len), buf) < cert_len)
++		return -EIO;
++
++	ret = summit_ti_cert_image_size(buf, cert_len, &image_size);
++	if (ret)
++		return ret;
++
++	size = cert_len + image_size;
++	if (size > CONFIG_SYS_BOOTM_LEN)
++		return -EFBIG;
++
++	/* The whole blob, with the certificate, in one read */
++	if (info->read(info, offset, ALIGN(size, bl_len), buf) < size)
++		return -EIO;
++
++	fit = buf;
++	ti_secure_image_check_binary(&fit, &size);
++	ti_secure_image_post_process(&fit, &size);
++	if (!size || fdt_check_header(fit) || fdt_totalsize(fit) > size)
++		return -EINVAL;
++
++	return spl_load_fit_blob(spl_image, fit, size);
++}
++#endif
+diff --git a/board/summit/common/ti-cert.c b/board/summit/common/ti-cert.c
+new file mode 100644
+index 00000000000..02ff7df232e
+--- /dev/null
++++ b/board/summit/common/ti-cert.c
+@@ -0,0 +1,114 @@
++ // SPDX-License-Identifier: GPL-2.0+
++/*
++ * The TI x509 certificate in front of an image for TIFS, as ti_image_sign.py and
++ * binman make it: the length of the image behind it is in its image integrity
++ * extension
++ */
++
++#include <errno.h>
++#include <stdbool.h>
++#include <string.h>
++#include <asm/unaligned.h>
++#include <summit/ti-cert.h>
++
++#define DER_BOOLEAN	0x01
++#define DER_INTEGER	0x02
++#define DER_OCTET_STR	0x04
++#define DER_OID		0x06
++#define DER_SEQUENCE	0x30
++
++/* The TI certificate is a SEQUENCE in a SEQUENCE, both with 2 byte lengths */
++bool summit_ti_cert_detected(const u8 *p)
++{
++	return p[0] == DER_SEQUENCE && p[1] == 0x82 &&
++	       p[4] == DER_SEQUENCE && p[5] == 0x82;
++}
++
++/* The next DER element at *p, which is moved to its content */
++static bool der_next(const u8 **p, const u8 *end, u8 *tag, size_t *len)
++{
++	const u8 *c = *p;
++	size_t n;
++
++	if (end - c < 2)
++		return false;
++
++	*tag = *c++;
++	n = *c++;
++	if (n & 0x80) {
++		unsigned int bytes = n & 0x7f;
++
++		if (!bytes || bytes > sizeof(n) || end - c < bytes)
++			return false;
++		for (n = 0; bytes; bytes--)
++			n = n << 8 | *c++;
++	}
++	if (n > end - c)
++		return false;
++
++	*p = c;
++	*len = n;
++
++	return true;
++}
++
++/* The OID of the image integrity extension of the certificate, 1.3.6.1.4.1.294.1.34 */
++static const u8 ti_image_integrity_oid[] = {
++	DER_OID, 0x09, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x26, 0x01, 0x22,
++};
++
++/*
++ * The size of the image behind the certificate, which is in its image
++ * integrity extension: SEQUENCE { shaType OID, shaValue OCTET STRING, imageSize INTEGER }
++ */
++int summit_ti_cert_image_size(const u8 *cert, size_t cert_len, size_t *size)
++{
++	const u8 *end = cert + cert_len;
++	const u8 *p, *seq_end;
++	size_t len, n;
++	u8 tag;
++
++	for (p = cert; end - p >= sizeof(ti_image_integrity_oid); p++)
++		if (!memcmp(p, ti_image_integrity_oid, sizeof(ti_image_integrity_oid)))
++			break;
++	if (end - p < sizeof(ti_image_integrity_oid))
++		return -ENOENT;
++
++	p += sizeof(ti_image_integrity_oid);
++	if (!der_next(&p, end, &tag, &len))
++		return -EINVAL;
++
++	/* The critical flag, if the extension has it */
++	if (tag == DER_BOOLEAN) {
++		p += len;
++		if (!der_next(&p, end, &tag, &len))
++			return -EINVAL;
++	}
++
++	/* The extension value is an OCTET STRING with the SEQUENCE in it */
++	if (tag != DER_OCTET_STR || !der_next(&p, p + len, &tag, &len) ||
++	    tag != DER_SEQUENCE)
++		return -EINVAL;
++	seq_end = p + len;
++
++	/* shaType and shaValue */
++	for (n = 0; n < 2; n++) {
++		if (!der_next(&p, seq_end, &tag, &len))
++			return -EINVAL;
++		p += len;
++	}
++
++	if (!der_next(&p, seq_end, &tag, &len) || tag != DER_INTEGER ||
++	    !len || len > sizeof(*size) + 1)
++		return -EINVAL;
++
++	for (*size = 0, n = 0; n < len; n++)
++		*size = *size << 8 | p[n];
++
++	return 0;
++}
++
++size_t summit_ti_cert_length(const u8 *cert)
++{
++	return get_unaligned_be16(cert + 2) + 4;
++}
+diff --git a/configs/carbon_am62l_defconfig b/configs/carbon_am62l_defconfig
+index 4e57ba8ea23..846402a368a 100644
+--- a/configs/carbon_am62l_defconfig
++++ b/configs/carbon_am62l_defconfig
+@@ -17,6 +17,7 @@ CONFIG_DEFAULT_DEVICE_TREE="k3-am62l-carbon-minimal"
+ CONFIG_OF_LIBFDT_OVERLAY=y
+ CONFIG_DM_RESET=y
+ CONFIG_SUMMIT_SDIO_PNP=y
++CONFIG_SPL_SUMMIT_LOAD_AUTH_FIT=y
+ CONFIG_SPL_MMC=y
+ CONFIG_SPL_SERIAL=y
+ CONFIG_SPL_STACK_R_ADDR=0x85000000
+@@ -25,7 +26,7 @@ CONFIG_SPL_HAS_BSS_LINKER_SECTION=y
+ CONFIG_SPL_BSS_START_ADDR=0x82c80000
+ CONFIG_SPL_BSS_MAX_SIZE=0x80000
+ CONFIG_SPL_STACK_R=y
+-CONFIG_SYS_LOAD_ADDR=0x84000000
++CONFIG_SYS_LOAD_ADDR=0x83000000
+ CONFIG_WATCHDOG_TIMEOUT_MSECS=10000
+ CONFIG_SPL_SIZE_LIMIT=0x50000
+ CONFIG_SPL_SIZE_LIMIT_PROVIDE_STACK=0x800
+diff --git a/include/summit/spl-fit.h b/include/summit/spl-fit.h
+new file mode 100644
+index 00000000000..01d8a0f9f53
+--- /dev/null
++++ b/include/summit/spl-fit.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++#ifndef _SUMMIT_SPL_FIT_H_
++#define _SUMMIT_SPL_FIT_H_
++
++#include <spl.h>
++
++/**
++ * board_spl_fit_buffer_addr - where to read the FIT to, board specific
++ */
++void *board_spl_fit_buffer_addr(ulong fit_size, int sectors, int bl_len);
++
++/**
++ * spl_perform_arch_fixups() - arch specific callback before processing the
++ *                        boot-payload
++ */
++void spl_perform_arch_fixups(struct spl_image_info *spl_image);
++
++/**
++ * spl_perform_board_fixups() - board specific callback before processing the
++ *                        boot-payload
++ */
++void spl_perform_board_fixups(struct spl_image_info *spl_image);
++
++#endif
+diff --git a/include/summit/ti-cert.h b/include/summit/ti-cert.h
+new file mode 100644
+index 00000000000..7f28cb174a8
+--- /dev/null
++++ b/include/summit/ti-cert.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++#ifndef _SUMMIT_TI_CERT_H_
++#define _SUMMIT_TI_CERT_H_
++
++#include <linux/types.h>
++
++/* Bytes of an image that summit_ti_cert_detected() looks at */
++#define SUMMIT_TI_CERT_HDR_LEN	6
++
++/* The certificate is at most this long */
++#define SUMMIT_TI_CERT_MAX_LEN	0x10000
++
++/**
++ * summit_ti_cert_detected() - Does a TI x509 certificate start at p
++ * @p:	SUMMIT_TI_CERT_HDR_LEN bytes of the image
++ */
++bool summit_ti_cert_detected(const u8 *p);
++
++/**
++ * summit_ti_cert_length() - Length of the certificate that starts at p
++ * @cert:	SUMMIT_TI_CERT_HDR_LEN bytes of the image, a certificate
++ */
++size_t summit_ti_cert_length(const u8 *cert);
++
++/**
++ * summit_ti_cert_image_size() - Size of the image behind the certificate
++ * @cert:	The certificate, summit_ti_cert_length() bytes
++ * @cert_len:	Length of the certificate
++ * @size:	Returns the size, as the certificate has it in its image
++ *		integrity extension
++ *
++ * Return: 0 on success, negative if the certificate is not understood
++ */
++int summit_ti_cert_image_size(const u8 *cert, size_t cert_len, size_t *size);
++
++#endif

@@ -16,6 +16,7 @@ combined certificate are not encrypted.
 The device trees are not changed. Without the variable the output is the
 same as before.
 
+Upstream-Status: Pending
 ---
   Makefile                            |  2 +
   tools/binman/btool/openssl.py       | 74 +++++++++++++++++++++++++--

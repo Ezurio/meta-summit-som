@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sat, 5 Dec 2026 20:43:57 -0500
+Subject: [PATCH] carbon-am62l: keep the SDIO port of the radio in the SPL
+ device tree
+
+The SPL detects the radio of the SDIO port, to update the kernel device
+tree of the Falcon boot, but the device tree of the SPL has only the nodes
+that are marked with bootph. It had no MMC device 2, so its probe failed
+and the radio was never found, silently, as the SPL has no failure
+messages.
+
+Mark the SDIO host, its pins, the WL_EN regulator and the pins of the GPIO
+expander that drives it with bootph-all.
+
+PROD-92118
+
+Upstream-Status: Inappropriate [Carbon specific]
+---
+ arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi | 17 +++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+index f11ced64..7db380c5 100644
+--- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
++++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+@@ -56,6 +56,10 @@
+ 	bootph-all;
+ };
+ 
++&reg_wifi_en {
++	bootph-all;
++};
++
+ &uart0 {
+ 	bootph-all;
+ };
+@@ -72,6 +76,11 @@
+ 	sd-uhs-ddr50;
+ };
+ 
++/* The radio of the SDIO PnP detection, which the SPL runs for the Falcon boot */
++&sdhci2 {
++	bootph-all;
++};
++
+ &elm0 {
+ 	bootph-all;
+ };
+@@ -163,6 +172,14 @@
+ 	bootph-all;
+ };
+ 
++&mmc2_pins_default {
++	bootph-all;
++};
++
++&exp0_pins_default {
++	bootph-all;
++};
++
+ #ifdef CONFIG_SPL_DFU
+ /* Required for USB DFU boot */
+ &usbss0 {

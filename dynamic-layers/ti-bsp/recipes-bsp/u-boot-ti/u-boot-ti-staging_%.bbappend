@@ -5,9 +5,18 @@ SRC_URI:append:summitsom = " \
     file://0002-carbon-am62l-ddr-size-from-tfa.patch \
     file://0003-carbon-am62l-usb-serial-from-eeprom.patch \
     file://0004-fuse-null-subcommand.patch \
-    file://0005-carbon-am62l-sdio-pnp.patch \
-    file://0006-binman-ti-secure-encrypt-content.patch \
-    file://0007-k3-kernel-rom-auth.patch \
+    file://0005-carbon-am62l-mac-cmd.patch \
+    file://0006-carbon-am62l-sdio-pnp.patch \
+    file://0007-binman-ti-secure-encrypt-content.patch \
+    file://0008-binman-ti-secure-no-encrypt.patch \
+    file://0009-binman-ti-secure-fit-content.patch \
+    file://0010-spl-load-rom-authenticated-fit.patch \
+    file://0011-carbon-am62l-spl-auth-fit.patch \
+    file://0012-carbon-am62l-kernel-fit-sig.patch \
+    file://0013-carbon-am62l-kernel-rom-auth.patch \
+    file://0014-carbon-am62l-falcon.patch \
+    file://0015-ti-dthev2-sha.patch \
+    file://0016-carbon-am62l-sdio-pnp-spl-dt.patch \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     "
 

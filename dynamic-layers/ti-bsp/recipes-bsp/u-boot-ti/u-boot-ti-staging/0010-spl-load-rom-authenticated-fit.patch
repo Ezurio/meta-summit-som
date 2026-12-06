@@ -1,0 +1,268 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 6 Dec 2026 07:29:49 -0500
+Subject: [PATCH] spl: load the images of a FIT that the boot ROM authenticated
+
+Let a board tell the SPL that the FIT it loads was authenticated, and
+decrypted, as a whole by the boot ROM or by the firmware:
+
+- spl_load_fit_authenticated() sets fit_authenticated in the load info. The
+  FIT signature and the hashes of the images are not checked, and
+  board_fit_image_post_process() is not called. The weak
+  board_fit_authenticated_image() is called for each image instead, as an
+  image of it can still have a certificate of its own.
+- The FIT is used where it is in memory, and the compressed images are
+  decompressed from there instead of being copied over it.
+- spl_board_load_fit() is a board hook that spl_load() calls on K3 before it
+  looks for the FIT header, as a FIT behind a certificate has none. The
+  default does not handle the FIT.
+
+Nothing changes for a board that does not use them.
+
+Upstream-Status: Inappropriate [Summit secure boot specific]
+---
+ common/spl/spl.c     |  7 +++++++
+ common/spl/spl_fit.c | 50 +++++++++++++++++++++++++++++++++-----------
+ include/image.h      | 17 +++++++++++++++
+ include/spl.h        | 28 +++++++++++++++++++++++++
+ include/spl_load.h   |  7 +++++++
+ 5 files changed, 97 insertions(+), 12 deletions(-)
+
+diff --git a/common/spl/spl.c b/common/spl/spl.c
+index fd915d9564b..c5d73c3c8fd 100644
+--- a/common/spl/spl.c
++++ b/common/spl/spl.c
+@@ -120,6 +120,13 @@ int __weak booti_setup(ulong image, ulong *relocated_addr, ulong *size, bool for
+ }
+ #endif
+ 
++/* Weak default function for a board to load a FIT itself, not handled here */
++__weak int spl_board_load_fit(struct spl_image_info *spl_image,
++			      struct spl_load_info *info, ulong offset)
++{
++	return -ENOSYS;
++}
++
+ /* Weak default function for arch specific fixups to the spl_image_info */
+ void __weak spl_perform_arch_fixups(struct spl_image_info *spl_image)
+ {
+diff --git a/common/spl/spl_fit.c b/common/spl/spl_fit.c
+index c18c98b2959..6c326324a31 100644
+--- a/common/spl/spl_fit.c
++++ b/common/spl/spl_fit.c
+@@ -33,6 +33,11 @@ __weak ulong board_spl_fit_size_align(ulong size)
+ 	return size;
+ }
+ 
++__weak void board_fit_authenticated_image(const void *fit, int node,
++					  void **p_image, size_t *p_size)
++{
++}
++
+ static int find_node_from_desc(const void *fit, int node, const char *str)
+ {
+ 	int child;
+@@ -291,17 +296,27 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
+ 			return 0;
+ 		}
+ 
++		read_offset = fit_offset + get_aligned_image_offset(info,
++								    offset);
++
+ 		if (spl_decompression_enabled() &&
+-		    (image_comp == IH_COMP_GZIP || image_comp == IH_COMP_LZMA))
+-			src_ptr = map_sysmem(ALIGN(CONFIG_SYS_LOAD_ADDR, ARCH_DMA_MINALIGN), len);
+-		else
++		    (image_comp == IH_COMP_GZIP || image_comp == IH_COMP_LZMA)) {
++			/*
++			 * An authenticated FIT is in memory, at or just above
++			 * the load address: copying the compressed data there
++			 * would overwrite the FIT structure, so decompress
++			 * from where it is.
++			 */
++			if (info->fit_authenticated)
++				src_ptr = map_sysmem((ulong)ctx->fit + read_offset, len);
++			else
++				src_ptr = map_sysmem(ALIGN(CONFIG_SYS_LOAD_ADDR, ARCH_DMA_MINALIGN), len);
++		} else
+ 			src_ptr = map_sysmem(ALIGN(load_addr, ARCH_DMA_MINALIGN), len);
+ 		length = len;
+ 
+ 		overhead = get_aligned_image_overhead(info, offset);
+ 		size = get_aligned_image_size(info, length, offset);
+-		read_offset = fit_offset + get_aligned_image_offset(info,
+-							    offset);
+ 		log_debug("reading from offset %x / %lx size %lx to %p: ",
+ 			  offset, read_offset, size, src_ptr);
+ 
+@@ -322,7 +337,7 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
+ 		src = (void *)data;	/* cast away const */
+ 	}
+ 
+-	if (CONFIG_IS_ENABLED(FIT_SIGNATURE)) {
++	if (CONFIG_IS_ENABLED(FIT_SIGNATURE) && !info->fit_authenticated) {
+ 		printf("## Checking hash(es) for Image %s ... ",
+ 		       fit_get_name(fit, node, NULL));
+ 		if (!fit_image_verify_with_data(fit, node, gd_fdt_blob(), src,
+@@ -331,8 +346,12 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
+ 		puts("OK\n");
+ 	}
+ 
+-	if (CONFIG_IS_ENABLED(FIT_IMAGE_POST_PROCESS))
+-		board_fit_image_post_process(fit, node, &src, &length);
++	if (CONFIG_IS_ENABLED(FIT_IMAGE_POST_PROCESS)) {
++		if (!info->fit_authenticated)
++			board_fit_image_post_process(fit, node, &src, &length);
++		else
++			board_fit_authenticated_image(fit, node, &src, &length);
++	}
+ 
+ 	load_ptr = map_sysmem(load_addr, length);
+ 	if (IS_ENABLED(CONFIG_SPL_GZIP) && image_comp == IH_COMP_GZIP) {
+@@ -716,6 +735,12 @@ static int spl_simple_fit_read(struct spl_fit_info *ctx,
+ 	size = board_spl_fit_size_align(size);
+ 	ctx->ext_data_offset = ALIGN(size, 4);
+ 
++	/* The FIT is in memory already, and authenticated: use it in place */
++	if (info->fit_authenticated) {
++		ctx->fit = fit_header;
++		return 0;
++	}
++
+ 	/*
+ 	 * So far we only have one block of data from the FIT. Read the entire
+ 	 * thing, including that first block.
+@@ -772,14 +797,14 @@ static int spl_simple_fit_read(struct spl_fit_info *ctx,
+ 	return 0;
+ }
+ 
+-static int spl_simple_fit_parse(struct spl_fit_info *ctx)
++static int spl_simple_fit_parse(struct spl_fit_info *ctx, bool verify)
+ {
+ 	/* Find the correct subnode under "/configurations" */
+ 	ctx->conf_node = fit_find_config_node(ctx->fit);
+ 	if (ctx->conf_node < 0)
+ 		return -EINVAL;
+ 
+-	if (IS_ENABLED(CONFIG_SPL_FIT_SIGNATURE)) {
++	if (IS_ENABLED(CONFIG_SPL_FIT_SIGNATURE) && verify) {
+ 		printf("## Checking hash(es) for config %s ... ",
+ 		       fit_get_name(ctx->fit, ctx->conf_node, NULL));
+ 		if (fit_config_verify(ctx->fit, ctx->conf_node))
+@@ -818,9 +843,10 @@ int spl_load_simple_fit(struct spl_image_info *spl_image,
+ 	if (spl_load_simple_fit_skip_processing())
+ 		return 0;
+ 
+-	ctx.fit = spl_load_simple_fit_fix_load(ctx.fit);
++	if (!info->fit_authenticated)
++		ctx.fit = spl_load_simple_fit_fix_load(ctx.fit);
+ 
+-	ret = spl_simple_fit_parse(&ctx);
++	ret = spl_simple_fit_parse(&ctx, !info->fit_authenticated);
+ 	if (ret < 0)
+ 		return ret;
+ 
+diff --git a/include/image.h b/include/image.h
+index 9a1c828416d..252403ffc56 100644
+--- a/include/image.h
++++ b/include/image.h
+@@ -2092,6 +2092,23 @@ int board_fit_config_name_match(const char *name);
+ void board_fit_image_post_process(const void *fit, int node, void **p_image,
+ 				  size_t *p_size);
+ 
++/**
++ * board_fit_authenticated_image() - Post-process an image of an authenticated FIT
++ *
++ * Called by the SPL, instead of board_fit_image_post_process(), for each image
++ * of a FIT that the boot ROM authenticated as a whole. An image of it can still
++ * have a certificate of its own, to decrypt it or to configure firewalls for
++ * it. The default does nothing.
++ *
++ * @fit: pointer to fit image
++ * @node: offset of image node
++ * @image: pointer to the image start pointer
++ * @size: pointer to the image size
++ * Return: no return value (failure should be handled internally)
++ */
++void board_fit_authenticated_image(const void *fit, int node, void **p_image,
++				   size_t *p_size);
++
+ #define FDT_ERROR	((ulong)(-1))
+ 
+ ulong fdt_getprop_u32(const void *fdt, int node, const char *prop);
+diff --git a/include/spl.h b/include/spl.h
+index c4442be4fdb..499ce7d6fa4 100644
+--- a/include/spl.h
++++ b/include/spl.h
+@@ -353,6 +353,7 @@ typedef ulong (*spl_load_reader)(struct spl_load_info *load, ulong sector,
+ struct spl_load_info {
+ 	spl_load_reader read;
+ 	void *priv;
++	bool fit_authenticated;	/* the FIT structure was authenticated by the boot ROM */
+ #if IS_ENABLED(CONFIG_SPL_LOAD_BLOCK)
+ 	u16 bl_len;
+ #endif
+@@ -424,11 +425,24 @@ static inline void spl_load_init(struct spl_load_info *load,
+ {
+ 	load->read = h_read;
+ 	load->priv = priv;
++	load->fit_authenticated = false;
+ 	spl_set_bl_len(load, bl_len);
+ 	xpl_set_phase(load, IH_PHASE_NONE);
+ 	xpl_set_fdt_update(load, true);
+ }
+ 
++/**
++ * spl_load_fit_authenticated() - The FIT structure is authenticated by the ROM
++ *
++ * The FIT signature is not checked, nor are the hashes of the images in it,
++ * and board_fit_image_post_process() is not called, the ROM authenticated, and
++ * decrypted, them all. board_fit_authenticated_image() is called instead.
++ */
++static inline void spl_load_fit_authenticated(struct spl_load_info *load)
++{
++	load->fit_authenticated = true;
++}
++
+ /*
+  * We need to know the position of U-Boot in memory so we can jump to it. We
+  * allow any U-Boot binary to be used (u-boot.bin, u-boot-nodtb.bin,
+@@ -546,6 +560,20 @@ int spl_load_legacy_img(struct spl_image_info *spl_image,
+ int spl_load_imx_container(struct spl_image_info *spl_image,
+ 			   struct spl_load_info *info, ulong offset);
+ 
++/**
++ * spl_board_load_fit() - board hook to load a FIT found by spl_load()
++ * @spl_image:	Image description to set up
++ * @info:	Structure containing the information required to load data.
++ * @offset:	Offset where the FIT is located in the device
++ *
++ * The default does not handle the FIT.
++ *
++ * Return: -ENOSYS if the board did not handle the FIT, 0 on success or a
++ * negative error
++ */
++int spl_board_load_fit(struct spl_image_info *spl_image,
++		       struct spl_load_info *info, ulong offset);
++
+ /* SPL common functions */
+ void preloader_console_init(void);
+ u32 spl_boot_device(void);
+diff --git a/include/spl_load.h b/include/spl_load.h
+index 525e0c9e86c..e60ff47ad48 100644
+--- a/include/spl_load.h
++++ b/include/spl_load.h
+@@ -26,6 +26,13 @@ static inline int _spl_load(struct spl_image_info *spl_image,
+ 	if (read < (int)sizeof(*header))
+ 		return -EIO;
+ 
++	/* K3: the FIT can be behind a certificate, which is not a FIT header */
++	if (IS_ENABLED(CONFIG_ARCH_K3)) {
++		ret = spl_board_load_fit(spl_image, info, offset);
++		if (ret != -ENOSYS)
++			return ret;
++	}
++
+ 	if (image_get_magic(header) == FDT_MAGIC) {
+ 		log_debug("Found FIT\n");
+ 		if (CONFIG_IS_ENABLED(LOAD_FIT_FULL)) {

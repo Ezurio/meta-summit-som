@@ -11,7 +11,7 @@ new file mode 100644
 index 00000000000..b3fff6df601
 --- /dev/null
 +++ b/arch/arm/dts/k3-am62l-carbon-binman.dtsi
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,234 @@
 +// SPDX-License-Identifier: GPL-2.0-only or MIT
 +/*
 + * Copyright (C) 2026 Ezurio LLC
@@ -191,10 +191,6 @@ index 00000000000..b3fff6df601
 +		fit {
 +			description = "U-Boot fitImage for AM62Lx Carbon";
 +
-+#if IS_ENABLED(CONFIG_SPL_FIT_SIGNATURE)
-+			fit,sign;
-+#endif
-+
 +			images {
 +				uboot {
 +					description = "U-Boot for AM62Lx Carbon";
@@ -214,7 +210,7 @@ index 00000000000..b3fff6df601
 +					};
 +
 +					hash {
-+						algo = "sha512";
++						algo = "crc32";
 +					};
 +				};
 +
@@ -232,7 +228,7 @@ index 00000000000..b3fff6df601
 +					};
 +
 +					hash {
-+						algo = "sha512";
++						algo = "crc32";
 +					};
 +				};
 +			};
@@ -245,14 +241,6 @@ index 00000000000..b3fff6df601
 +					firmware = "uboot";
 +					loadables = "uboot";
 +					fdt = "fdt-0";
-+
-+#if IS_ENABLED(CONFIG_SPL_FIT_SIGNATURE)
-+					signature {
-+						algo = "sha512,rsa4096";
-+						key-name-hint = "custMpk";
-+						sign-images = "firmware", "loadables", "fdt";
-+					};
-+#endif
 +				};
 +			};
 +		};
@@ -2422,7 +2410,7 @@ new file mode 100644
 index 00000000000..d67f3b577af
 --- /dev/null
 +++ b/configs/carbon_am62l_defconfig
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,167 @@
 +CONFIG_ARM=y
 +CONFIG_ARCH_K3=y
 +CONFIG_TEXT_BASE=0x84000000
@@ -2461,10 +2449,7 @@ index 00000000000..d67f3b577af
 +# CONFIG_LOCALVERSION_AUTO is not set
 +# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
 +# CONFIG_EFI_LOADER is not set
-+CONFIG_FIT_SIGNATURE_MAX_SIZE=0x4000000
-+CONFIG_FIT_RSASSA_PSS=y
 +# CONFIG_FIT_PRINT is not set
-+CONFIG_SPL_FIT_SIGNATURE=y
 +CONFIG_SPL_LOAD_FIT_ADDRESS=0x83000000
 +# CONFIG_BOOTSTD is not set
 +CONFIG_NAND_BOOT=y
@@ -2560,7 +2545,6 @@ index 00000000000..d67f3b577af
 +CONFIG_MTD=y
 +CONFIG_DM_MTD=y
 +CONFIG_NAND_OMAP_GPMC=y
-+# CONFIG_NAND_OMAP_GPMC_PREFETCH is not set
 +CONFIG_NAND_OMAP_ELM=y
 +CONFIG_SYS_NAND_BLOCK_SIZE=0x40000
 +CONFIG_SYS_NAND_ONFI_DETECTION=y
@@ -2599,11 +2583,28 @@ new file mode 100644
 index 00000000000..b17f27bb970
 --- /dev/null
 +++ b/configs/carbon_am62l_emmc_defconfig
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,21 @@
 +#include <configs/carbon_am62l_defconfig>
 +
 +CONFIG_ENV_REDUNDANT=n
 +CONFIG_ENV_OFFSET=0x380000
++
++# The eMMC board has no NAND, neither the SPL nor U-Boot are built with it
++# CONFIG_NAND_BOOT is not set
++# CONFIG_SPL_NAND_SUPPORT is not set
++# CONFIG_SPL_NAND_DRIVERS is not set
++# CONFIG_SPL_NAND_ECC is not set
++# CONFIG_SPL_NAND_BASE is not set
++# CONFIG_SPL_NAND_IDENT is not set
++# CONFIG_SPL_MTD is not set
++# CONFIG_NAND_OMAP_GPMC is not set
++# CONFIG_NAND_OMAP_ELM is not set
++# CONFIG_TI_GPMC is not set
++# CONFIG_CMD_NAND is not set
++# CONFIG_CMD_UBI is not set
++# CONFIG_CMD_UBIFS is not set
++# CONFIG_ENV_IS_IN_NAND is not set
++# CONFIG_MTD_UBI_FASTMAP is not set
 diff --git a/configs/carbon_am62l_emmc_usb_defconfig b/configs/carbon_am62l_emmc_usb_defconfig
 new file mode 100644
 index 00000000000..619dbcc93b8
@@ -2778,7 +2779,7 @@ new file mode 100644
 index 00000000000..1f4643eca9e
 --- /dev/null
 +++ b/include/env/summit/common.env
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,63 @@
 +autoload=no
 +autostart=no
 +bootcmd=
@@ -2789,6 +2790,7 @@ index 00000000000..1f4643eca9e
 +bootside=a
 +cdc_connect_timeout=15
 +env_fdt_path=/config/environment
++falcon_image_file=kernel.itb
 +#if defined(CONFIG_CMD_DFU) && defined(CONFIG_DFU_RAM)
 +dfu_alt_info_ram=u-boot.img ram CONFIG_SPL_LOAD_FIT_ADDRESS 0x400000
 +#endif

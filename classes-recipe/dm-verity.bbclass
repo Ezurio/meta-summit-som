@@ -62,10 +62,10 @@ verity_setup() {
     # The same command line for boot flows without the boot script (the SPL
     # falcon boot, which puts it in /chosen/bootargs). The MMC device is the
     # only thing it can not know, ${rootdev} is replaced by whoever sets the
-    # command line, along with ${bootside}.
+    # command line, along with ${bootside}. The UBI arguments of the NAND are
+    # added by the SPL.
     {
         printf '%s' "${IMAGE_BOOTSTR}"
-        [ -z "${nand}" ] || printf ' ubi.fm_autoconvert=1'
         printf ' dm-mod.create="%s" ' "$(verity_table '${rootdev}')"
         printf 'dm-mod.waitfor=${rootdev} root=/dev/dm-0 rootwait rootfstype=%s ro\n' \
             ${type%%-*}

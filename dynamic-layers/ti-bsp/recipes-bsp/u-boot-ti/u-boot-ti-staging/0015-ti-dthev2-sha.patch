@@ -1,0 +1,537 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sat, 5 Dec 2026 20:20:33 -0500
+Subject: [PATCH] crypto: ti: add the DTHEv2 SHA engine of the AM62L
+
+Hash the SHA1, SHA256, SHA384 and SHA512 nodes and signatures of a FIT
+image with the SHA engine of the DTHEv2 crypto block, through the
+hw_sha1(), hw_sha256(), hw_sha384() and hw_sha512() hooks of SHA_HW_ACCEL
+and SHA512_HW_ACCEL, and the hw_sha_init(), hw_sha_update() and
+hw_sha_finish() hooks of SHA_PROG_HW_ACCEL.
+
+The CPU writes the message to the engine, one block when the engine
+signals that its input FIFO is ready, so there is no DMA. The engine is
+found by the "ti,am62l-dthev2" compatible in the device tree.
+
+The progressive hashing saves the partial hash of the engine after each
+run, and restores it for the next, as the Linux driver does. The last
+block stays in a buffer, so that the run that closes the hash is never
+empty.
+
+With ARMV8_CE_SHA256 the hooks hash SHA256 on the CPU, with the ARMv8
+crypto extensions, which is faster than writing the message to the engine.
+
+Add SPL_SHA512_HW_ACCEL, as SPL_SHA_HW_ACCEL has no SHA512 counterpart.
+The driver is enabled by default on the AM62L, with a symbol for the SPL,
+as the Atmel one is, and selects the hash acceleration it provides. The
+device tree node needs bootph-all for the SPL.
+
+PROD-92118
+
+Upstream-Status: Inappropriate [Carbon specific]
+---
+ .../dts/k3-am62l-carbon-minimal-u-boot.dtsi   |   4 +
+ drivers/crypto/Kconfig                        |   2 +
+ drivers/crypto/Makefile                       |   1 +
+ drivers/crypto/ti/Kconfig                     |  32 +++
+ drivers/crypto/ti/Makefile                    |   3 +
+ drivers/crypto/ti/dthev2_sha.c                | 386 +++++++++++++++++++
+ lib/Kconfig                                   |   8 +
+ 7 files changed, 436 insertions(+)
+ create mode 100644 drivers/crypto/ti/Kconfig
+ create mode 100644 drivers/crypto/ti/Makefile
+ create mode 100644 drivers/crypto/ti/dthev2_sha.c
+
+diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+index 436ad7fb..f11ced64 100644
+--- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
++++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+@@ -40,6 +40,10 @@
+ 	};
+ };
+ 
++&crypto {
++	bootph-all;
++};
++
+ &gpio0 {
+ 	bootph-all;
+ };
+diff --git a/drivers/crypto/Kconfig b/drivers/crypto/Kconfig
+index 0d58e391..46534610 100644
+--- a/drivers/crypto/Kconfig
++++ b/drivers/crypto/Kconfig
+@@ -12,4 +12,6 @@ source "drivers/crypto/nuvoton/Kconfig"
+ 
+ source "drivers/crypto/tegra/Kconfig"
+ 
++source "drivers/crypto/ti/Kconfig"
++
+ endmenu
+diff --git a/drivers/crypto/Makefile b/drivers/crypto/Makefile
+index e4a4482b..9a1ec278 100644
+--- a/drivers/crypto/Makefile
++++ b/drivers/crypto/Makefile
+@@ -11,3 +11,4 @@ obj-y += hash/
+ obj-y += aspeed/
+ obj-y += nuvoton/
+ obj-y += tegra/
++obj-y += ti/
+diff --git a/drivers/crypto/ti/Kconfig b/drivers/crypto/ti/Kconfig
+new file mode 100644
+index 00000000..9ae4918c
+--- /dev/null
++++ b/drivers/crypto/ti/Kconfig
+@@ -0,0 +1,32 @@
++config TI_DTHEV2_SHA
++	bool "Texas Instruments DTHEv2 hardware SHA accelerator"
++	depends on SOC_K3_AM62L3 && OF_CONTROL
++	depends on SHA1 || SHA256 || SHA512
++	select SHA_HW_ACCEL
++	select SHA_PROG_HW_ACCEL
++	select SHA512_HW_ACCEL if SHA512
++	default y
++	help
++	  This option enables the SHA engine of the DTHEv2 crypto block of
++	  the AM62L for the SHA1, SHA256, SHA384 and SHA512 hashes, which are
++	  used for the hash nodes and the signatures of a FIT image, and by
++	  the 'hash' command, in one go or progressively. The CPU writes the
++	  message to the engine, no DMA is used. The engine is found by the
++	  "ti,am62l-dthev2" compatible in the device tree. With
++	  ARMV8_CE_SHA256 SHA256 is hashed by the CPU instead.
++
++if SPL
++
++config SPL_TI_DTHEV2_SHA
++	bool "Texas Instruments DTHEv2 hardware SHA accelerator in SPL"
++	depends on SOC_K3_AM62L3 && SPL_OF_CONTROL
++	depends on SPL_SHA1 || SPL_SHA256 || SPL_SHA512
++	select SPL_SHA_HW_ACCEL
++	select SPL_SHA_PROG_HW_ACCEL
++	select SPL_SHA512_HW_ACCEL if SPL_SHA512
++	default y
++	help
++	  This option uses the engine in the SPL, which needs bootph-all
++	  on its node in the device tree.
++
++endif
+diff --git a/drivers/crypto/ti/Makefile b/drivers/crypto/ti/Makefile
+new file mode 100644
+index 00000000..c46d8a50
+--- /dev/null
++++ b/drivers/crypto/ti/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-$(CONFIG_$(PHASE_)TI_DTHEV2_SHA) += dthev2_sha.o
+diff --git a/drivers/crypto/ti/dthev2_sha.c b/drivers/crypto/ti/dthev2_sha.c
+new file mode 100644
+index 00000000..a8140dc9
+--- /dev/null
++++ b/drivers/crypto/ti/dthev2_sha.c
+@@ -0,0 +1,386 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Texas Instruments DTHEv2 SHA hardware accelerator (AM62L)
++ *
++ * The message is written to the engine by the CPU, one block at a time,
++ * when the engine signals that its input FIFO is ready, instead of being
++ * fed by DMA.
++ *
++ * Copyright (C) 2026 Ezurio LLC
++ */
++
++#include <asm/io.h>
++#include <dm/ofnode.h>
++#include <hw_sha.h>
++#include <linux/iopoll.h>
++#include <linux/kernel.h>
++#include <log.h>
++#include <malloc.h>
++#include <mapmem.h>
++#include <string.h>
++#include <u-boot/schedule.h>
++#include <u-boot/sha1.h>
++#include <u-boot/sha256.h>
++#include <u-boot/sha512.h>
++
++/* Public world SHA registers, relative to the DTHEv2 base */
++#define DTHE_SHA_P_BASE			0x5000
++#define DTHE_SHA_P_SIZE			0x1000
++
++#define SHA_DATA_IN			0x080
++#define SHA_SYSCONFIG			0x110
++#define SHA_IRQSTATUS			0x118
++#define SHA_IRQENABLE			0x11c
++#define SHA_IDIGEST_A			0x240
++#define SHA_DIGEST_COUNT		0x280
++#define SHA_MODE			0x284
++#define SHA_LENGTH			0x288
++
++#define SHA_SYSCONFIG_INT_EN		BIT(2)
++
++#define SHA_IRQENABLE_ALL		GENMASK(3, 0)
++
++#define SHA_IRQSTATUS_OUTPUT_READY	BIT(0)
++#define SHA_IRQSTATUS_INPUT_READY	BIT(1)
++
++#define SHA_MODE_USE_ALG_CONST		BIT(3)
++#define SHA_MODE_CLOSE_HASH		BIT(4)
++
++#define DTHE_SHA_TIMEOUT_US		1000000
++
++struct dthe_sha_algo {
++	u32 mode;
++	u32 block_size;
++	u32 digest_size;
++	u32 phash_size;
++};
++
++static const struct dthe_sha_algo dthe_sha1 = {
++	.mode = BIT(1), .block_size = 64,
++	.digest_size = SHA1_SUM_LEN, .phash_size = SHA1_SUM_LEN,
++};
++
++static const struct dthe_sha_algo dthe_sha256 = {
++	.mode = BIT(1) | BIT(2), .block_size = 64,
++	.digest_size = SHA256_SUM_LEN, .phash_size = SHA256_SUM_LEN,
++};
++
++static const struct dthe_sha_algo dthe_sha384 = {
++	.mode = BIT(0), .block_size = 128,
++	.digest_size = SHA384_SUM_LEN, .phash_size = SHA512_SUM_LEN,
++};
++
++static const struct dthe_sha_algo dthe_sha512 = {
++	.mode = BIT(0) | BIT(1), .block_size = 128,
++	.digest_size = SHA512_SUM_LEN, .phash_size = SHA512_SUM_LEN,
++};
++
++static const struct dthe_sha_algo *dthe_sha_lookup(const struct hash_algo *algo)
++{
++	switch (algo->digest_size) {
++	case SHA1_SUM_LEN:
++		return &dthe_sha1;
++	case SHA256_SUM_LEN:
++		return IS_ENABLED(CONFIG_ARMV8_CE_SHA256) ? NULL : &dthe_sha256;
++	case SHA384_SUM_LEN:
++		return &dthe_sha384;
++	case SHA512_SUM_LEN:
++		return &dthe_sha512;
++	default:
++		return NULL;
++	}
++}
++
++static void __iomem *dthe_sha_map(void)
++{
++	ofnode node = ofnode_by_compatible(ofnode_null(), "ti,am62l-dthev2");
++	fdt_addr_t addr;
++
++	if (!ofnode_valid(node))
++		return NULL;
++
++	addr = ofnode_get_addr(node);
++	if (addr == FDT_ADDR_T_NONE)
++		return NULL;
++
++	return map_physmem(addr + DTHE_SHA_P_BASE, DTHE_SHA_P_SIZE,
++			   MAP_NOCACHE);
++}
++
++/* The partial hash, which is the state of the engine between two runs */
++struct dthe_sha_state {
++	u32 digest[SHA512_SUM_LEN / sizeof(u32)];
++	u32 count;
++	bool valid;
++};
++
++/*
++ * Without close, len is a multiple of the block size, and the partial hash
++ * is saved to the state, and restored from it by the next run. With close,
++ * the engine pads the message, and the digest is written to out.
++ */
++static int dthe_sha(const struct dthe_sha_algo *algo,
++		    struct dthe_sha_state *st, const uchar *in, uint len,
++		    bool close, uchar *out, uint chunk_sz)
++{
++	void __iomem *base = dthe_sha_map();
++	u32 block[128 / sizeof(u32)];
++	const u32 *src;
++	u32 mode = algo->mode;
++	u32 val;
++	uint bs = algo->block_size;
++	uint i, chunk = 0;
++	int ret;
++
++	if (!base) {
++		log_err("dthev2: no SHA engine in the device tree\n");
++		return -ENODEV;
++	}
++
++	/*
++	 * The engine is fed by the CPU, not by DMA. Its ready flags are only
++	 * set with its interrupt enabled, as for the PIO mode of the Linux
++	 * omap-sham driver. The flags are polled, the interrupt is not
++	 * unmasked in the interrupt controller, and it is disabled again at
++	 * the end of the run.
++	 */
++	writel(SHA_SYSCONFIG_INT_EN, base + SHA_SYSCONFIG);
++	writel(SHA_IRQENABLE_ALL, base + SHA_IRQENABLE);
++
++	/* Drop the output ready flag that the previous run left */
++	writel(SHA_IRQSTATUS_OUTPUT_READY, base + SHA_IRQSTATUS);
++
++	if (close)
++		mode |= SHA_MODE_CLOSE_HASH;
++
++	if (st && st->valid) {
++		for (i = 0; i < algo->phash_size / sizeof(u32); i++)
++			writel(st->digest[i],
++			       base + SHA_IDIGEST_A + i * sizeof(u32));
++		writel(st->count, base + SHA_DIGEST_COUNT);
++	} else {
++		mode |= SHA_MODE_USE_ALG_CONST;
++	}
++
++	writel(mode, base + SHA_MODE);
++	/* Writing the length starts the engine */
++	writel(len, base + SHA_LENGTH);
++
++	for (;;) {
++		ret = readl_poll_timeout(base + SHA_IRQSTATUS, val,
++					 val & SHA_IRQSTATUS_INPUT_READY,
++					 DTHE_SHA_TIMEOUT_US);
++		if (ret) {
++			log_err("dthev2: no input ready");
++			goto timeout;
++		}
++
++		/* The flag of the previous block must not let this one through */
++		writel(SHA_IRQSTATUS_INPUT_READY, base + SHA_IRQSTATUS);
++
++		if (len < bs) {
++			/* The engine takes a whole block and ignores the padding */
++			memcpy(block, in, len);
++			memset((u8 *)block + len, 0, bs - len);
++			src = block;
++		} else {
++			/* The data of a FIT image is aligned */
++			src = (const u32 *)in;
++		}
++
++		for (i = 0; i < bs / sizeof(u32); i++)
++			writel(src[i], base + SHA_DATA_IN + i * sizeof(u32));
++
++		if (len <= bs)
++			break;
++
++		in += bs;
++		len -= bs;
++
++		/* Like the software hashes, service the watchdog once per chunk */
++		chunk += bs;
++		if (chunk >= chunk_sz) {
++			chunk -= chunk_sz;
++			schedule();
++		}
++	}
++
++	/*
++	 * The engine is done with the last block, and holds the digest of a
++	 * closed hash, or the partial hash of an open one, when it flags the
++	 * output ready.
++	 */
++	ret = readl_poll_timeout(base + SHA_IRQSTATUS, val,
++				 val & SHA_IRQSTATUS_OUTPUT_READY,
++				 DTHE_SHA_TIMEOUT_US);
++	if (ret) {
++		log_err("dthev2: no output ready");
++		goto timeout;
++	}
++
++	if (close) {
++		for (i = 0; i < algo->digest_size / sizeof(u32); i++) {
++			val = readl(base + SHA_IDIGEST_A + i * sizeof(u32));
++			memcpy(out + i * sizeof(u32), &val, sizeof(u32));
++		}
++	} else {
++		for (i = 0; i < algo->phash_size / sizeof(u32); i++)
++			st->digest[i] = readl(base + SHA_IDIGEST_A +
++					      i * sizeof(u32));
++		st->count = readl(base + SHA_DIGEST_COUNT);
++		st->valid = true;
++	}
++
++	ret = 0;
++	goto out;
++
++timeout:
++	log_err(": timed out, irqstatus %08x mode %08x\n",
++		readl(base + SHA_IRQSTATUS), readl(base + SHA_MODE));
++	ret = -ETIMEDOUT;
++out:
++	writel(0, base + SHA_IRQENABLE);
++	writel(0, base + SHA_SYSCONFIG);
++	return ret;
++}
++
++/*
++ * The hw_sha*() hooks return nothing, so on an error the digest is cleared,
++ * which never matches the hash of an image.
++ */
++static void dthe_sha_hook(const struct dthe_sha_algo *algo, const uchar *in,
++			  uint len, uchar *out, uint chunk_sz)
++{
++	if (dthe_sha(algo, NULL, in, len, true, out, chunk_sz))
++		memset(out, 0, algo->digest_size);
++}
++
++void hw_sha1(const uchar *in_addr, uint buflen, uchar *out_addr,
++	     uint chunk_size)
++{
++	dthe_sha_hook(&dthe_sha1, in_addr, buflen, out_addr, chunk_size);
++}
++
++void hw_sha256(const uchar *in_addr, uint buflen, uchar *out_addr,
++	       uint chunk_size)
++{
++	if (IS_ENABLED(CONFIG_ARMV8_CE_SHA256)) {
++		sha256_csum_wd(in_addr, buflen, out_addr, chunk_size);
++		return;
++	}
++
++	dthe_sha_hook(&dthe_sha256, in_addr, buflen, out_addr, chunk_size);
++}
++
++void hw_sha384(const uchar *in_addr, uint buflen, uchar *out_addr,
++	       uint chunk_size)
++{
++	dthe_sha_hook(&dthe_sha384, in_addr, buflen, out_addr, chunk_size);
++}
++
++void hw_sha512(const uchar *in_addr, uint buflen, uchar *out_addr,
++	       uint chunk_size)
++{
++	dthe_sha_hook(&dthe_sha512, in_addr, buflen, out_addr, chunk_size);
++}
++
++/*
++ * The progressive hooks buffer the last block, so that the closing run,
++ * which pads the message, is never empty. A context without an algorithm
++ * hashes SHA256 on the CPU.
++ */
++struct dthe_sha_ctx {
++	const struct dthe_sha_algo *algo;
++	struct dthe_sha_state state;
++	uint pending;
++	u8 block[128] __aligned(sizeof(u32));
++	sha256_context sha256;
++};
++
++int hw_sha_init(struct hash_algo *algo, void **ctxp)
++{
++	const struct dthe_sha_algo *dalgo = dthe_sha_lookup(algo);
++	struct dthe_sha_ctx *ctx;
++
++	if (!dalgo && algo->digest_size != SHA256_SUM_LEN)
++		return -EINVAL;
++
++	ctx = calloc(1, sizeof(*ctx));
++	if (!ctx)
++		return -ENOMEM;
++
++	ctx->algo = dalgo;
++	if (!dalgo)
++		sha256_starts(&ctx->sha256);
++	*ctxp = ctx;
++	return 0;
++}
++
++int hw_sha_update(struct hash_algo *algo, void *ctx, const void *buf,
++		  unsigned int size, int is_last)
++{
++	struct dthe_sha_ctx *dctx = ctx;
++	const uchar *in = buf;
++	uint bs, n;
++	int ret;
++
++	if (!dctx->algo) {
++		sha256_update(&dctx->sha256, in, size);
++		return 0;
++	}
++
++	bs = dctx->algo->block_size;
++	while (size) {
++		if (dctx->pending == bs) {
++			ret = dthe_sha(dctx->algo, &dctx->state, dctx->block,
++				       bs, false, NULL, algo->chunk_size);
++			if (ret)
++				goto err;
++			dctx->pending = 0;
++		}
++
++		/* The whole blocks, but one, go to the engine from the input */
++		if (!dctx->pending && size > bs &&
++		    IS_ALIGNED((ulong)in, sizeof(u32))) {
++			n = (size - 1) / bs * bs;
++			ret = dthe_sha(dctx->algo, &dctx->state, in, n, false,
++				       NULL, algo->chunk_size);
++			if (ret)
++				goto err;
++			in += n;
++			size -= n;
++			continue;
++		}
++
++		n = min(size, bs - dctx->pending);
++		memcpy(dctx->block + dctx->pending, in, n);
++		dctx->pending += n;
++		in += n;
++		size -= n;
++	}
++
++	return 0;
++
++err:
++	free(ctx);
++	return ret;
++}
++
++int hw_sha_finish(struct hash_algo *algo, void *ctx, void *dest_buf, int size)
++{
++	struct dthe_sha_ctx *dctx = ctx;
++	int ret;
++
++	if (size < algo->digest_size) {
++		ret = -EINVAL;
++	} else if (!dctx->algo) {
++		sha256_finish(&dctx->sha256, dest_buf);
++		ret = 0;
++	} else {
++		ret = dthe_sha(dctx->algo, &dctx->state, dctx->block,
++			       dctx->pending, true, dest_buf, algo->chunk_size);
++	}
++
++	free(ctx);
++	return ret;
++}
+diff --git a/lib/Kconfig b/lib/Kconfig
+index f5c1731f..c3641487 100644
+--- a/lib/Kconfig
++++ b/lib/Kconfig
+@@ -672,6 +672,14 @@ config SPL_SHA_HW_ACCEL
+ 	  hashing algorithms. This affects the 'hash' command and also the
+ 	  hash_lookup_algo() function.
+ 
++config SPL_SHA512_HW_ACCEL
++	bool "Enable hardware acceleration for SHA512 in SPL"
++	depends on SPL_SHA512 && SPL_SHA_HW_ACCEL
++	default y if SHA512_HW_ACCEL
++	help
++	  This option enables hardware acceleration for the SHA384 and SHA512
++	  hashing algorithms. This affects the hash_lookup_algo() function.
++
+ config SPL_SHA_PROG_HW_ACCEL
+ 	bool "Enable Progressive hashing support using hardware in SPL"
+ 	depends on SHA_PROG_HW_ACCEL

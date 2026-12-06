@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Fri, 20 Nov 2026 22:50:00 -0500
+Subject: [PATCH] carbon_am62l: add the Summit mac command
+
+Add the Summit "mac" command (board/summit/common/mac-cmd.c) to the Carbon
+AM62Lx behind the new CMD_SUMMIT_MAC option, which needs the EEPROM NVMEM
+support. The command displays and programs the MAC addresses, RAM type and
+radio type stored in the EEPROM of the RV3028 RTC during manufacturing and
+replaces the SPL menu. The option is not enabled by default, it is meant
+for the manufacturing builds, which also enable the NVMEM provider and the
+RV3028 driver.
+
+Upstream-Status: Inappropriate [Carbon specific]
+
+---
+ board/summit/carbon-am62l/Kconfig  |   8 +
+ board/summit/carbon-am62l/Makefile |   4 +
+ board/summit/common/mac-cmd.c      | 186 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 198 insertions(+)
+
+diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
+--- a/board/summit/carbon-am62l/Kconfig
++++ b/board/summit/carbon-am62l/Kconfig
+@@ -14,4 +14,12 @@ config SYS_VENDOR
+ config SYS_CONFIG_NAME
+        default "carbon-am62l"
+ 
++config CMD_SUMMIT_MAC
++	bool "MAC and board ID command"
++	depends on CMDLINE
++	depends on NVMEM
++	help
++	  Enables the "mac" command to display and program the MAC addresses,
++	  RAM type and radio type in the module EEPROM from the command line.
++
+ endif
+diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
+--- a/board/summit/carbon-am62l/Makefile
++++ b/board/summit/carbon-am62l/Makefile
+@@ -5,3 +5,7 @@
+ 
+ obj-y	+= carbon-am62l.o ../common/k3-common.o
+ obj-$(CONFIG_$(PHASE_)NVMEM) += ../common/eeprom-common.o
++
++ifndef CONFIG_XPL_BUILD
++obj-$(CONFIG_CMD_SUMMIT_MAC) += ../common/mac-cmd.o
++endif
+diff --git a/board/summit/common/mac-cmd.c b/board/summit/common/mac-cmd.c
+new file mode 100644
+--- /dev/null
++++ b/board/summit/common/mac-cmd.c
+@@ -0,0 +1,186 @@
++// SPDX-License-Identifier: LicenseRef-Ezurio-Clause
++/*
++ * Copyright (C) 2022 Ezurio
++ *
++ * "mac" command: display and program the board configuration stored in the
++ * module EEPROM (MAC addresses, RAM type and radio type).
++ */
++
++#include <command.h>
++#include <net-common.h>
++#include <string.h>
++#include <vsprintf.h>
++#include <asm/byteorder.h>
++#include <linux/errno.h>
++
++#include "eeprom-common.h"
++
++static void mac_calc_inc(u8 *src, u8 *dst, int inc)
++{
++	u64 m = 0;
++
++	memcpy(&m, src, ETH_ALEN);
++	m = be64_to_cpu(m);
++	m += (u64)inc << 16;
++	m = cpu_to_be64(m);
++	memcpy(dst, &m, ETH_ALEN);
++}
++
++static void read_show_mac(const char *name, unsigned int i)
++{
++	u8 mac[ETH_ALEN];
++	int ret;
++
++	ret = nvmem_cell_rw(name, false, mac, ETH_ALEN);
++	if (ret) {
++		printf("EEPROM Read Error %d\n", ret);
++		return;
++	}
++
++	printf("Eth%u: %pM\n", i, mac);
++}
++
++static void read_show_macs(void)
++{
++	read_show_mac("mac-address0", 0);
++	read_show_mac("mac-address1", 1);
++}
++
++/**
++ * set_mac_address - stores a MAC address
++ *
++ * This function takes a pointer to MAC address string
++ * (i.e."XX:XX:XX:XX:XX:XX", where "XX" is a two-digit hex number) and
++ * stores it as "mac-address0", storing "mac-address1" as +1 from it.
++ */
++static int set_mac_address(const char *buf)
++{
++	const char *p = buf;
++	char *end;
++	unsigned long val;
++	int i, ret;
++	u8 mac[ETH_ALEN] = { 0 };
++
++	for (i = 0; *p && i < ETH_ALEN; i++) {
++		val = simple_strtoul(p, &end, 16);
++		if (val > 0xff || end == p)
++			break;
++
++		mac[i] = val;
++		p = end;
++
++		if (*p == ':')
++			p++;
++		else if (*p)
++			break;
++	}
++
++	if (i != ETH_ALEN || *p || !is_valid_ethaddr(mac))
++		return -ERANGE;
++
++	ret = nvmem_cell_rw("mac-address0", true, mac, ETH_ALEN);
++	if (ret)
++		return ret;
++
++	mac_calc_inc(mac, mac, 1);
++
++	return nvmem_cell_rw("mac-address1", true, mac, ETH_ALEN);
++}
++
++static int read_show_id(const char *name, const char *cell)
++{
++	u16 val;
++	int ret;
++
++	ret = nvmem_cell_rw(cell, false, &val, sizeof(val));
++	if (ret) {
++		printf("EEPROM Read Error %d\n", ret);
++		return CMD_RET_FAILURE;
++	}
++
++	printf("%s: 0x%x\n", name, val);
++
++	return CMD_RET_SUCCESS;
++}
++
++static int set_show_id(const char *name, const char *cell, const char *str)
++{
++	char *end;
++	unsigned long val;
++	u16 id;
++	int ret;
++
++	val = simple_strtoul(str, &end, 16);
++	if (end == str || *end || val > 0xffff) {
++		printf("Invalid %s entered\n", name);
++		return CMD_RET_USAGE;
++	}
++
++	id = val;
++	ret = nvmem_cell_rw(cell, true, &id, sizeof(id));
++	if (ret) {
++		printf("EEPROM Write Error %d\n", ret);
++		return CMD_RET_FAILURE;
++	}
++
++	return read_show_id(name, cell);
++}
++
++static int do_mac(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	const char *cmd = argc > 1 ? argv[1] : "read";
++	int ret;
++
++	if (!strcmp(cmd, "read")) {
++		read_show_macs();
++		read_show_id("RAM TYPE", "ram-type");
++		read_show_id("RADIO TYPE", "radio-type");
++		return CMD_RET_SUCCESS;
++	}
++
++	if (!strcmp(cmd, "write")) {
++		if (argc != 3)
++			return CMD_RET_USAGE;
++
++		ret = set_mac_address(argv[2]);
++		switch (ret) {
++		case 0:
++			read_show_macs();
++			return CMD_RET_SUCCESS;
++		case -ERANGE:
++			printf("Invalid MAC address entered\n");
++			return CMD_RET_USAGE;
++		default:
++			printf("EEPROM Write Error %d\n", ret);
++			return CMD_RET_FAILURE;
++		}
++	}
++
++	if (!strcmp(cmd, "ramtype") || !strcmp(cmd, "radiotype")) {
++		bool ram = !strcmp(cmd, "ramtype");
++		const char *name = ram ? "RAM TYPE" : "RADIO TYPE";
++		const char *cell = ram ? "ram-type" : "radio-type";
++
++		if (argc == 2)
++			return read_show_id(name, cell);
++
++		if (argc == 3)
++			return set_show_id(name, cell, argv[2]);
++	}
++
++	return CMD_RET_USAGE;
++}
++
++U_BOOT_LONGHELP(mac,
++	"[read]\n"
++	"    - display MAC addresses, RAM type and radio type\n"
++	"mac write XX:XX:XX:XX:XX:XX\n"
++	"    - program MAC address 0, MAC address 1 is set to MAC address 0 + 1\n"
++	"mac ramtype [hex]\n"
++	"    - display or program the RAM type\n"
++	"mac radiotype [hex]\n"
++	"    - display or program the radio type\n");
++
++U_BOOT_CMD(mac, 3, 0, do_mac,
++	   "display and program the MAC addresses and board IDs in EEPROM",
++	   mac_help_text);

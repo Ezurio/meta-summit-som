@@ -1,0 +1,1421 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sat, 5 Dec 2026 16:15:32 -0500
+Subject: [PATCH] board: summit: carbon-am62l: add falcon boot
+
+The A53 SPL starts the kernel FIT directly, with no U-Boot, from the
+eMMC FAT partition (carbon_am62l_emmc_falcon_defconfig) or from the
+kernel UBI volume of the NAND (carbon_am62l_falcon_defconfig).
+
+Port the pieces of the Summit U-Boot falcon boot the TI tree lacks:
+
+- SPL_LOAD_FIT_OVERLAY_CONF: apply the DT overlays of the conf variable
+  from the saved environment, which the SPL reads from the FAT file or
+  the two redundant NAND copies, taking the newer valid one
+- LZ4 and LZO decompression of the kernel in spl_load_simple_fit()
+- spl_mmc_fs_os_partition(): select the kernel partition of the boot side
+- SPL_UBI_LOAD_KERNEL_FIT: load the FIT of the boot side from its static
+  UBI volume by name (kernel_a or kernel_b, chosen by the weak
+  spl_ubi_kernel_vol_name()) and boot it
+- SPL_UBI_DETECT: take the PEB range of the UBI from the ubi partition of
+  the device tree and the VID header and data offsets from the EC header,
+  not from the Kconfig
+- ubispl: with SPL_UBI_LOAD_BY_VOLNAME, read the VID header of the LEBs of
+  the volume to load only, so that an attached fastmap is not a full scan;
+  fix the volume id and name matching of volumes loaded by name
+- expansion of rootdev and bootside in the kernel command line, fips and
+  fips_wifi when the saved environment has them, and the ubi.mtd, ubi.block
+  and ubi.fm_autoconvert arguments of the NAND
+- K3 falcon fdt fixup: keep the bootargs the FIT already has
+- SDIO PnP detection in spl_board_init()
+
+PROD-92118
+
+Upstream-Status: Inappropriate [Summit specific boot flow]
+---
+ .../dts/k3-am62l-carbon-minimal-u-boot.dtsi   |   9 +
+ arch/arm/mach-k3/common.c                     |   3 +-
+ board/summit/carbon-am62l/Kconfig             |  88 ++++++
+ board/summit/carbon-am62l/Makefile            |   2 +
+ board/summit/carbon-am62l/carbon-am62l.c      |   3 +
+ board/summit/common/common.h                  |  27 ++
+ board/summit/common/falcon-common.c           | 203 +++++++++++++
+ board/summit/common/falcon-overlays.c         | 269 ++++++++++++++++++
+ boot/Kconfig                                  |  10 +
+ common/spl/Kconfig                            |  39 ++-
+ common/spl/spl_fit.c                          | 108 ++++++-
+ common/spl/spl_mmc.c                          |  11 +
+ common/spl/spl_ubi.c                          |  87 ++++++
+ configs/carbon_am62l_emmc_falcon_defconfig    |   2 +
+ configs/carbon_am62l_falcon.config            |  34 +++
+ configs/carbon_am62l_falcon_defconfig         |  24 ++
+ drivers/mtd/ubispl/ubispl.c                   |  70 ++++-
+ include/spl.h                                 |   3 +-
+ include/ubispl.h                              |   8 +
+ 19 files changed, 986 insertions(+), 14 deletions(-)
+ create mode 100644 board/summit/common/falcon-common.c
+ create mode 100644 board/summit/common/falcon-overlays.c
+ create mode 100644 configs/carbon_am62l_emmc_falcon_defconfig
+ create mode 100644 configs/carbon_am62l_falcon.config
+ create mode 100644 configs/carbon_am62l_falcon_defconfig
+
+diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+index d51aa7ec..436ad7fb 100644
+--- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
++++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
+@@ -77,6 +77,15 @@
+ 
+ 	nand@0,0 {
+ 		bootph-all;
++
++		/* The SPL finds the UBI area of the falcon boot in it */
++		partitions {
++			bootph-all;
++
++			partition@880000 {
++				bootph-all;
++			};
++		};
+ 	};
+ };
+ 
+diff --git a/arch/arm/mach-k3/common.c b/arch/arm/mach-k3/common.c
+index cb67e2f8..481f9cf6 100644
+--- a/arch/arm/mach-k3/common.c
++++ b/arch/arm/mach-k3/common.c
+@@ -532,7 +532,8 @@ int k3_falcon_fdt_fixup(void *fdt)
+ 
+ 	fdt_set_totalsize(fdt, fdt_totalsize(fdt) + CONFIG_SYS_FDT_PAD);
+ 
+-	if (fdt_path_offset(fdt, "/chosen/bootargs") < 0) {
++	if (CONFIG_IS_ENABLED(ENV_SUPPORT) &&
++	    fdt_path_offset(fdt, "/chosen/bootargs") < 0) {
+ 		ret = k3_falcon_fdt_add_bootargs(fdt);
+ 
+ 		if (ret)
+diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
+index 482e4ec5..d08233ca 100644
+--- a/board/summit/carbon-am62l/Kconfig
++++ b/board/summit/carbon-am62l/Kconfig
+@@ -74,4 +74,92 @@ config SPL_SUMMIT_LOAD_AUTH_FIT
+ 	  encryption extensions, in place. A FIT with no certificate is
+ 	  loaded as it is.
+ 
++config SPL_SUMMIT_SDIO_PNP
++	bool "Read the SDIO manufacturer/device ID of the on-board radio in SPL"
++	depends on SPL_DM_MMC
++	depends on SPL_DM_GPIO || SPL_DM_REGULATOR
++	select SPL_OF_BOARD_SETUP
++	help
++	  Same as SUMMIT_SDIO_PNP, in the SPL. The SPL reads the radio ID
++	  and updates the kernel device tree before it starts the kernel,
++	  which is needed when there is no U-Boot to do it (Falcon boot).
++
++	  SPL_DM_REGULATOR is not required. Without it the SPL drives the
++	  GPIO of the vmmc-supply regulator itself, which needs
++	  SPL_DM_GPIO.
++
++config SPL_SUMMIT_FALCON_OVERLAYS
++	bool "Apply the DT overlays of the conf variable in the Falcon SPL"
++	depends on SPL_OS_BOOT && SPL_LOAD_FIT
++	select SPL_LOAD_FIT_APPLY_OVERLAY
++	select SPL_LOAD_FIT_OVERLAY_CONF
++	select SPL_CRC32
++	select OF_LIBFDT_OVERLAY
++	help
++	  U-Boot proper boots the kernel FIT with "bootm ${loadaddr}${conf}",
++	  where conf is "#conf-<dtb>#conf-<overlay>.dtbo...". The Falcon SPL
++	  has no environment, so it reads the conf variable from the saved
++	  one: the file below on the FAT partition of the SD card, the raw
++	  environment of the boot partition of the eMMC, or with
++	  SPL_SUMMIT_FALCON_ENV_NAND the raw environment of the NAND.
++
++	  The first name is the base configuration, which the SPL selects its
++	  own way, the others are the overlays applied over its DT. Their
++	  signature is verified with the one of the base configuration, and one
++	  that is not in the FIT is skipped. With no conf variable, or no saved
++	  environment, no overlay is applied.
++
++	  Each overlay takes SPL_LOAD_FIT_APPLY_OVERLAY_BUF_SZ of the heap of
++	  the SPL, which does not free it.
++
++config SPL_SUMMIT_FALCON_ENV_FAT_FILE
++	string "File of the saved environment on the FAT partition"
++	depends on SPL_SUMMIT_FALCON_OVERLAYS
++	default "uboot.env"
++
++config SPL_SUMMIT_FALCON_ENV_NAND
++	bool "Read the saved environment from the raw NAND"
++	depends on SPL_SUMMIT_FALCON_OVERLAYS && SPL_NAND_SUPPORT
++	help
++	  When the kernel is not loaded from an MMC, read the environment
++	  from the NAND at the offset below, like ENV_IS_IN_NAND does,
++	  skipping the bad blocks. The NAND has to be initialized by the
++	  loader of the kernel. The saved bootside selects the kernel volume
++	  of the NAND.
++
++config SPL_SUMMIT_FALCON_ENV_REDUNDANT
++	bool "The saved environment is redundant"
++	depends on SPL_SUMMIT_FALCON_OVERLAYS
++	default ENV_REDUNDANT
++	help
++	  The layout of ENV_REDUNDANT, for all the media: a CRC and a flags
++	  byte before the data, in two copies. The SPL uses the valid one
++	  with the newer flags, as U-Boot does.
++
++config SPL_SUMMIT_FALCON_ENV_FAT_FILE_REDUND
++	string "File of the second copy on the FAT partition"
++	depends on SPL_SUMMIT_FALCON_ENV_REDUNDANT
++	default "uboot-redund.env"
++
++config SPL_SUMMIT_FALCON_ENV_OFFSET
++	hex "Offset of the saved environment on the eMMC boot partition or NAND"
++	depends on SPL_SUMMIT_FALCON_OVERLAYS
++	default ENV_OFFSET
++	help
++	  The ENV_OFFSET of U-Boot.
++
++config SPL_SUMMIT_FALCON_ENV_OFFSET_REDUND
++	hex "Offset of the second copy on the eMMC boot partition or NAND"
++	depends on SPL_SUMMIT_FALCON_ENV_REDUNDANT
++	default ENV_OFFSET_REDUND
++	help
++	  The ENV_OFFSET_REDUND of U-Boot.
++
++config SPL_SUMMIT_FALCON_ENV_SIZE
++	hex "Size of the saved environment"
++	depends on SPL_SUMMIT_FALCON_OVERLAYS
++	default ENV_SIZE
++	help
++	  The ENV_SIZE of U-Boot.
++
+ endif
+diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
+index defe0b4b..8d677159 100644
+--- a/board/summit/carbon-am62l/Makefile
++++ b/board/summit/carbon-am62l/Makefile
+@@ -5,6 +5,8 @@
+ 
+ obj-y	+= carbon-am62l.o ../common/k3-common.o
+ obj-$(CONFIG_$(PHASE_)NVMEM) += ../common/eeprom-common.o
++obj-$(CONFIG_$(PHASE_)OS_BOOT) += ../common/falcon-common.o
++obj-$(CONFIG_$(PHASE_)SUMMIT_FALCON_OVERLAYS) += ../common/falcon-overlays.o
+ obj-$(CONFIG_$(PHASE_)SUMMIT_SDIO_PNP) += ../common/sdio-pnp.o
+ obj-$(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT) += ../common/spl-fit-blob.o
+ obj-$(CONFIG_CMD_SUMMIT_AUTH_TI_FIT) += ../common/auth-ti-fit.o
+diff --git a/board/summit/carbon-am62l/carbon-am62l.c b/board/summit/carbon-am62l/carbon-am62l.c
+index f17bb1bb..b9037670 100644
+--- a/board/summit/carbon-am62l/carbon-am62l.c
++++ b/board/summit/carbon-am62l/carbon-am62l.c
+@@ -21,6 +21,9 @@ int board_init(void)
+ #ifdef CONFIG_SPL_BUILD
+ void spl_board_init(void)
+ {
++	/* Before the rest, to space the radio power up from the start of the kernel */
++	summit_sdio_detect();
++
+ 	if (CONFIG_IS_ENABLED(NVMEM))
+ 		set_serial_number();
+ }
+diff --git a/board/summit/common/common.h b/board/summit/common/common.h
+index c4357bef..7d83d0cb 100644
+--- a/board/summit/common/common.h
++++ b/board/summit/common/common.h
+@@ -1,8 +1,35 @@
+ #ifndef _BOARD_SUMMIT_COMMON_H
+ #define _BOARD_SUMMIT_COMMON_H
+ 
++#include <mmc.h>
++
++/*
++ * The eMMC boot partition the ROM boots from, 0 on SD card. Partition 2 is
++ * side b, anything else side a: set_bootside() and the Falcon SPL both go by it.
++ */
++static inline int summit_mmc_boot_part(struct mmc *mmc)
++{
++	return IS_SD(mmc) ? 0 : EXT_CSD_EXTRACT_BOOT_PART(mmc->part_config);
++}
++
+ void set_bootside(void);
+ void set_serial_number(void);
++
++#if IS_ENABLED(CONFIG_SPL_OS_BOOT) && defined(CONFIG_XPL_BUILD)
++void summit_falcon_expand_bootargs(void *fdt);
++struct mmc *summit_falcon_mmc(void);
++#else
+ static inline void summit_falcon_expand_bootargs(void *fdt) { }
++#endif
++
++#if IS_ENABLED(CONFIG_SPL_SUMMIT_FALCON_OVERLAYS) && defined(CONFIG_XPL_BUILD)
++/* The value of a variable of the saved environment, NULL if it has none */
++const char *summit_falcon_env_get(const char *name);
++#else
++static inline const char *summit_falcon_env_get(const char *name)
++{
++	return NULL;
++}
++#endif
+ 
+ #endif /* _BOARD_SUMMIT_COMMON_H */
+diff --git a/board/summit/common/falcon-common.c b/board/summit/common/falcon-common.c
+new file mode 100644
+index 00000000..0597f812
+--- /dev/null
++++ b/board/summit/common/falcon-common.c
+@@ -0,0 +1,203 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Falcon boot: the SPL loads the kernel FIT from the same volume U-Boot proper
++ * would have loaded it from, and hands the kernel the command line U-Boot
++ * proper would have built.
++ *
++ * Copyright (C) 2026 Ezurio
++ */
++#include <fdt_support.h>
++#include <malloc.h>
++#include <mmc.h>
++#include <spl.h>
++#include <asm/global_data.h>
++#include <linux/ctype.h>
++#include <linux/sizes.h>
++
++#include "common.h"
++
++DECLARE_GLOBAL_DATA_PTR;
++
++/* What common.env and set_bootside() derive from the media U-Boot boots from */
++static struct {
++	struct mmc *mmc;
++	int mmcdev;
++	int rootvol;
++	bool nand;
++	const char *side;
++} layout = { .rootvol = 2, .side = "a" };
++
++/* The MMC the kernel is loaded from, NULL for the NAND or before the SPL picked it */
++struct mmc *summit_falcon_mmc(void)
++{
++	return layout.mmc;
++}
++
++/*
++ * The same layout as the one U-Boot proper uses: on SD card side a, the kernel
++ * on the first partition and the root filesystem on the fifth. On eMMC the
++ * boot partition the ROM booted from is the side, side a has the kernel on the
++ * first partition, side b on the fourth, with the root filesystem after it.
++ */
++int spl_mmc_fs_os_partition(struct mmc *mmc, int partition)
++{
++	int bootvol = 1;
++
++	layout.mmc = mmc;
++	layout.mmcdev = mmc_get_blk_desc(mmc)->devnum;
++	layout.side = "a";
++
++	if (IS_SD(mmc)) {
++		layout.rootvol = 5;
++	} else {
++		if (summit_mmc_boot_part(mmc) == 2) {
++			layout.side = "b";
++			bootvol = 4;
++		}
++		layout.rootvol = bootvol + 1;
++	}
++
++	return bootvol;
++}
++
++#ifdef CONFIG_SPL_UBI_LOAD_KERNEL_FIT
++/*
++ * The kernel is in the volume kernel_a or kernel_b, by the saved bootside of
++ * U-Boot proper, a if there is none. The NAND has the volumes of the
++ * sw-description in order: kernel_a, rootfs_a, rootfs_data_a, kernel_b,
++ * rootfs_b, ... so the root filesystem is the volume after the kernel, as the
++ * bootvol of common.env.
++ */
++const char *spl_ubi_kernel_vol_name(void)
++{
++	const char *side = summit_falcon_env_get("bootside");
++	int bootvol = 1;
++
++	layout.nand = true;
++	layout.side = "a";
++	if (side && !strcmp(side, "b")) {
++		layout.side = "b";
++		bootvol = 4;
++	}
++	layout.rootvol = bootvol;
++
++	return bootvol == 4 ? "kernel_b" : "kernel_a";
++}
++#endif
++
++/*
++ * The kernel FIT builds /chosen/bootargs with the variables the boot script of
++ * U-Boot proper would have had: replace them with the values for the media the
++ * kernel was loaded from. The boards call this from their ft_board_setup(),
++ * which the falcon boot calls for the DT of the kernel.
++ */
++#define FALCON_BOOTARGS_MAX	SZ_2K
++
++/* The FIPS variables of the saved environment that go to the kernel if set */
++static const char *const falcon_fips_vars[] = { "fips", "fips_wifi" };
++
++/* A number of the saved environment, NULL if it is not set or not a number */
++static const char *falcon_env_num(const char *name)
++{
++	const char *val = summit_falcon_env_get(name);
++	const char *p;
++
++	if (!val || !*val)
++		return NULL;
++
++	for (p = val; *p; p++) {
++		if (!isdigit(*p))
++			return NULL;
++	}
++
++	return val;
++}
++
++void summit_falcon_expand_bootargs(void *fdt)
++{
++	char rootdev[] = "/dev/mmcblkXXpYY";
++	const char *src, *end, *val;
++	char *out, *dst;
++	int node, len, ret, i;
++
++	if (layout.nand)
++		snprintf(rootdev, sizeof(rootdev), "/dev/ubiblock0_%d",
++			 layout.rootvol);
++	else
++		snprintf(rootdev, sizeof(rootdev), "/dev/mmcblk%dp%d",
++			 layout.mmcdev, layout.rootvol);
++
++	node = fdt_path_offset(fdt, "/chosen");
++	src = node < 0 ? NULL : fdt_getprop(fdt, node, "bootargs", &len);
++	if (!src)
++		return;
++
++	out = malloc(FALCON_BOOTARGS_MAX);
++	if (!out) {
++		printf("bootargs: out of memory\n");
++		return;
++	}
++
++	for (dst = out; *src; ) {
++		if (src[0] != '$' || src[1] != '{' || !(end = strchr(src, '}'))) {
++			if (dst - out >= FALCON_BOOTARGS_MAX - 1)
++				goto err;
++			*dst++ = *src++;
++			continue;
++		}
++
++		len = end - src - 2;
++		if (len == 7 && !strncmp(src + 2, "rootdev", len))
++			val = rootdev;
++		else if (len == 8 && !strncmp(src + 2, "bootside", len))
++			val = layout.side;
++		else
++			val = NULL;
++
++		if (!val) {
++			/* Not ours, leave it */
++			val = src;
++			len = end - src + 1;
++		} else {
++			len = strlen(val);
++		}
++
++		if (dst - out + len >= FALCON_BOOTARGS_MAX)
++			goto err;
++		memcpy(dst, val, len);
++		dst += len;
++		src = end + 1;
++	}
++	*dst = '\0';
++
++	for (i = 0; i < ARRAY_SIZE(falcon_fips_vars); i++) {
++		val = falcon_env_num(falcon_fips_vars[i]);
++		if (!val)
++			continue;
++
++		len = strlen(out);
++		ret = snprintf(out + len, FALCON_BOOTARGS_MAX - len, " %s=%s",
++			       falcon_fips_vars[i], val);
++		if (ret >= FALCON_BOOTARGS_MAX - len)
++			goto err;
++	}
++
++	/* The UBI volumes of the NAND are not attached by the kernel on its own */
++	if (layout.nand) {
++		len = strlen(out);
++		ret = snprintf(out + len, FALCON_BOOTARGS_MAX - len,
++			       " ubi.fm_autoconvert=1 ubi.mtd=ubi,0,0,0,1 ubi.block=0,%d",
++			       layout.rootvol);
++		if (ret >= FALCON_BOOTARGS_MAX - len)
++			goto err;
++	}
++
++	ret = fdt_setprop_string(fdt, node, "bootargs", out);
++	if (ret)
++		printf("bootargs: DT update failed: %d\n", ret);
++
++	return;
++
++err:
++	printf("bootargs: too long\n");
++}
+diff --git a/board/summit/common/falcon-overlays.c b/board/summit/common/falcon-overlays.c
+new file mode 100644
+index 00000000..49339fba
+--- /dev/null
++++ b/board/summit/common/falcon-overlays.c
+@@ -0,0 +1,269 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Falcon boot: the DT overlays U-Boot proper would apply with
++ * "bootm ${loadaddr}${conf}", where conf is "#conf-<dtb>#conf-<overlay>...".
++ *
++ * The SPL has no environment, so it reads the conf variable out of the saved
++ * one, where U-Boot proper keeps it, the same way env_get_location() picks it:
++ * the file on the FAT partition of an SD card, the raw environment of the boot
++ * partition of an eMMC, or the raw environment of the NAND. It checks the CRC
++ * and, for a redundant environment, takes the valid copy with the newer flags,
++ * as env_check_redund() does. It goes on without overlays if there is no valid
++ * environment or conf.
++ *
++ * The SPL calls board_spl_fit_overlay_conf() for the names of the
++ * configurations with the overlays, see spl_fit_get_conf_overlay().
++ *
++ * Copyright (C) 2026 Ezurio
++ */
++#include <blk.h>
++#include <fat.h>
++#include <malloc.h>
++#include <mmc.h>
++#include <spl.h>
++#include <u-boot/crc.h>
++#include <asm/unaligned.h>
++#ifdef CONFIG_SPL_SUMMIT_FALCON_ENV_NAND
++#include <nand.h>
++#endif
++
++#include "common.h"
++
++#define ENV_SIZE	CONFIG_SPL_SUMMIT_FALCON_ENV_SIZE
++
++/*
++ * The layout of env_t: the CRC32 of the data, the flags of the redundant
++ * environment, then the data.
++ */
++#define ENV_CRC_SIZE	4
++#ifdef CONFIG_SPL_SUMMIT_FALCON_ENV_REDUNDANT
++#define ENV_HDR_SIZE	(ENV_CRC_SIZE + 1)
++#define ENV_FLAGS(env)	((env)[ENV_CRC_SIZE])
++#else
++#define ENV_HDR_SIZE	ENV_CRC_SIZE
++#endif
++
++/* Where each copy of the environment is, the redundant one second */
++static const char *const env_file[] = {
++	CONFIG_SPL_SUMMIT_FALCON_ENV_FAT_FILE,
++#ifdef CONFIG_SPL_SUMMIT_FALCON_ENV_REDUNDANT
++	CONFIG_SPL_SUMMIT_FALCON_ENV_FAT_FILE_REDUND,
++#endif
++};
++
++static const u32 env_offset[] = {
++	CONFIG_SPL_SUMMIT_FALCON_ENV_OFFSET,
++#ifdef CONFIG_SPL_SUMMIT_FALCON_ENV_REDUNDANT
++	CONFIG_SPL_SUMMIT_FALCON_ENV_OFFSET_REDUND,
++#endif
++};
++
++/*
++ * The names of the conf variable, each NUL terminated, the base configuration
++ * first, then the overlays. Allocated if there is a conf, NULL otherwise.
++ */
++static char *conf;
++static int conf_len;
++static bool conf_loaded;
++
++/* The first of the entries "name=value" of the environment that is name */
++static const char *env_find(const char *data, size_t len, const char *name)
++{
++	const char *end = data + len;
++	size_t nlen = strlen(name);
++
++	while (data < end && *data) {
++		if (!strncmp(data, name, nlen) && data[nlen] == '=')
++			return data + nlen + 1;
++
++		data += strnlen(data, end - data) + 1;
++	}
++
++	return NULL;
++}
++
++/* One copy of the environment of the media the kernel is loaded from, or NULL */
++static u8 *read_copy(int copy)
++{
++	struct mmc *mmc = summit_falcon_mmc();
++	struct blk_desc *desc;
++	size_t size = ENV_SIZE;
++	u8 *buf;
++	bool ok;
++
++#ifdef CONFIG_SPL_SUMMIT_FALCON_ENV_NAND
++	if (!mmc) {
++		/* A page at a time, and not past the end of the buffer */
++		size = ALIGN(ENV_SIZE, CONFIG_SYS_NAND_PAGE_SIZE);
++		buf = malloc(size);
++		if (!buf)
++			return NULL;
++
++		/* It skips the bad blocks, as ENV_IS_IN_NAND does */
++		if (nand_spl_load_image(env_offset[copy], ENV_SIZE, buf)) {
++			free(buf);
++			return NULL;
++		}
++
++		return buf;
++	}
++#endif
++	if (!mmc)
++		return NULL;
++
++	desc = mmc_get_blk_desc(mmc);
++	buf = malloc(size);
++	if (!buf)
++		return NULL;
++
++	if (IS_SD(mmc)) {
++		loff_t actread = 0;
++
++		/* The first partition, the one of ENV_FAT_DEVICE_AND_PART */
++		ok = !fat_register_device(desc, 1) &&
++		     !fat_read_file(env_file[copy], buf, 0, ENV_SIZE, &actread) &&
++		     actread == ENV_SIZE;
++	} else {
++		int part = summit_mmc_boot_part(mmc);
++		lbaint_t start = env_offset[copy] / desc->blksz;
++		lbaint_t cnt = ENV_SIZE / desc->blksz;
++
++		ok = false;
++		if ((part == 1 || part == 2) && !blk_dselect_hwpart(desc, part)) {
++			ok = blk_dread(desc, start, cnt, buf) == cnt;
++
++			/* The kernel is on the user partition */
++			if (blk_dselect_hwpart(desc, 0)) {
++				printf("Falcon: user partition switch failed\n");
++				ok = false;
++			}
++		}
++	}
++
++	if (!ok) {
++		free(buf);
++		return NULL;
++	}
++
++	return buf;
++}
++
++static bool env_ok(const u8 *env)
++{
++	return env && crc32(0, env + ENV_HDR_SIZE, ENV_SIZE - ENV_HDR_SIZE) ==
++	       get_unaligned_le32(env);
++}
++
++#ifdef CONFIG_SPL_SUMMIT_FALCON_ENV_REDUNDANT
++/* Is the second copy the newer, with the flags like env_check_redund() */
++static bool env_newer(const u8 *env1, const u8 *env2)
++{
++	if (ENV_FLAGS(env1) == 255 && ENV_FLAGS(env2) == 0)
++		return true;
++	if (ENV_FLAGS(env2) == 255 && ENV_FLAGS(env1) == 0)
++		return false;
++
++	return ENV_FLAGS(env2) > ENV_FLAGS(env1);
++}
++#endif
++
++/* The valid saved environment, or NULL */
++static u8 *read_env(void)
++{
++	u8 *env1 = read_copy(0);
++	u8 *env = env_ok(env1) ? env1 : NULL;
++
++#ifdef CONFIG_SPL_SUMMIT_FALCON_ENV_REDUNDANT
++	u8 *env2 = read_copy(1);
++
++	if (env_ok(env2) && (!env || env_newer(env, env2)))
++		env = env2;
++
++	if (!env && (env1 || env2))
++		printf("Falcon: saved environment is corrupt\n");
++
++	if (env != env1)
++		free(env1);
++	if (env != env2)
++		free(env2);
++#else
++	if (!env && env1)
++		printf("Falcon: saved environment is corrupt\n");
++
++	if (!env)
++		free(env1);
++#endif
++
++	return env;
++}
++
++/* The saved environment, read once: allocated if it is valid, NULL otherwise */
++static u8 *saved_env;
++static bool saved_env_loaded;
++
++const char *summit_falcon_env_get(const char *name)
++{
++	if (!saved_env_loaded) {
++		saved_env_loaded = true;
++		saved_env = read_env();
++		if (saved_env)
++			saved_env[ENV_SIZE - 1] = '\0';
++	}
++
++	if (!saved_env)
++		return NULL;
++
++	return env_find((const char *)saved_env + ENV_HDR_SIZE,
++			ENV_SIZE - ENV_HDR_SIZE, name);
++}
++
++static void load_conf(void)
++{
++	const char *val;
++	size_t len;
++	char *p;
++
++	conf_loaded = true;
++
++	val = summit_falcon_env_get("conf");
++	if (!val)
++		return;
++
++	if (*val == '#')
++		val++;
++
++	len = strlen(val) + 1;
++	conf = malloc(len);
++	if (!conf) {
++		printf("Falcon: out of memory\n");
++		return;
++	}
++
++	/* "#conf-a#conf-b" to "conf-a\0conf-b\0" */
++	memcpy(conf, val, len);
++	for (p = conf; *p; p++) {
++		if (*p == '#')
++			*p = '\0';
++	}
++	conf_len = len;
++}
++
++const char *board_spl_fit_overlay_conf(int n)
++{
++	const char *p, *end;
++
++	if (!conf_loaded)
++		load_conf();
++
++	if (!conf)
++		return NULL;
++
++	p = conf;
++	end = conf + conf_len;
++
++	/* The first name is the base configuration, not an overlay */
++	for (n++; n > 0 && p < end; n--)
++		p += strlen(p) + 1;
++
++	return p < end && *p ? p : NULL;
++}
+diff --git a/boot/Kconfig b/boot/Kconfig
+index 592936bc..7361004f 100644
+--- a/boot/Kconfig
++++ b/boot/Kconfig
+@@ -294,6 +294,16 @@ config SPL_LOAD_FIT_APPLY_OVERLAY
+ 	  also load device-tree overlays from the FIT image an apply them
+ 	  over the device tree.
+ 
++config SPL_LOAD_FIT_OVERLAY_CONF
++	bool "Let the board name more DT overlays of the FIT to apply in the SPL"
++	depends on SPL_LOAD_FIT_APPLY_OVERLAY
++	help
++	  Besides the images of the 'fdt' property of the selected
++	  configuration, the SPL applies the overlays of other configurations of
++	  the FIT, whose names board_spl_fit_overlay_conf() returns, as
++	  "bootm addr#conf#conf-overlay" does. Each configuration is verified
++	  like the selected one.
++
+ config SPL_LOAD_FIT_APPLY_OVERLAY_BUF_SZ
+ 	depends on SPL_LOAD_FIT_APPLY_OVERLAY
+ 	default 0x10000
+diff --git a/common/spl/Kconfig b/common/spl/Kconfig
+index 380ea040..d76a7d79 100644
+--- a/common/spl/Kconfig
++++ b/common/spl/Kconfig
+@@ -1092,6 +1092,25 @@ config SPL_UBI_LOAD_BY_VOLNAME
+ 	  is set, CONFIG_SPL_UBI_LOAD_MONITOR_VOLNAME can be used to
+ 	  configure the volume name from which to load U-Boot.
+ 
++config SPL_UBI_DETECT
++	bool "Detect the UBI geometry at runtime"
++	help
++	  Take the first PEB and the number of PEBs of the UBI area from the
++	  partition of the device tree with the label of
++	  SPL_UBI_PARTITION_LABEL, and the VID header and data offsets from
++	  the EC header of its first valid PEB, instead of
++	  SPL_UBI_PEB_OFFSET, SPL_UBI_VID_OFFSET and SPL_UBI_LEB_START.
++	  SPL_UBI_MAX_PEBS is then the largest partition the scan data
++	  has room for.
++
++config SPL_UBI_PARTITION_LABEL
++	string "Label of the UBI partition"
++	depends on SPL_UBI_DETECT
++	default "ubi"
++	help
++	  The label of the partition of the device tree that holds the UBI
++	  volumes. The device tree of the SPL has to have this partition.
++
+ config SPL_UBI_MAX_VOL_LEBS
+ 	int "Maximum number of LEBs per volume"
+ 	help
+@@ -1111,15 +1130,18 @@ config SPL_UBI_MAX_PEBS
+ 
+ config SPL_UBI_PEB_OFFSET
+ 	int "Offset to first UBI PEB"
++	depends on !SPL_UBI_DETECT
+ 	help
+ 	  The offset in number of PEBs from the start of flash to the first
+ 	  PEB part of the UBI image.
+ 
+ config SPL_UBI_VID_OFFSET
+ 	int "Offset to VID header"
++	depends on !SPL_UBI_DETECT
+ 
+ config SPL_UBI_LEB_START
+ 	int "Offset to LEB in PEB"
++	depends on !SPL_UBI_DETECT
+ 	help
+ 	  The offset in bytes to the LEB within a PEB.
+ 
+@@ -1148,10 +1170,25 @@ config SPL_UBI_LOAD_MONITOR_VOLNAME
+ 
+ config SPL_UBI_LOAD_KERNEL_ID
+ 	int "id of kernel volume"
+-	depends on SPL_OS_BOOT
++	depends on SPL_OS_BOOT && !SPL_UBI_LOAD_BY_VOLNAME
+ 	help
+ 	  The UBI volume id from which to load the kernel
+ 
++config SPL_UBI_LOAD_KERNEL_VOLNAME
++	string "volume name of kernel volume"
++	depends on SPL_OS_BOOT && SPL_UBI_LOAD_BY_VOLNAME
++	help
++	  The UBI volume name from which to load the kernel. A board can
++	  choose the volume at runtime with spl_ubi_kernel_vol_name().
++
++config SPL_UBI_LOAD_KERNEL_FIT
++	bool "Load the kernel as a FIT from the kernel volume"
++	depends on SPL_OS_BOOT && SPL_LOAD_FIT
++	help
++	  The kernel volume holds a FIT, not a legacy image. It is read to
++	  SYS_LOAD_ADDR, then loaded like a FIT of any other boot device,
++	  with the device tree, the overlays and the board hooks.
++
+ config SPL_UBI_LOAD_ARGS_ID
+ 	int "id of kernel args volume"
+ 	depends on SPL_OS_BOOT_ARGS
+diff --git a/common/spl/spl_fit.c b/common/spl/spl_fit.c
+index 6c326324..f8cf5725 100644
+--- a/common/spl/spl_fit.c
++++ b/common/spl/spl_fit.c
+@@ -17,6 +17,8 @@
+ #include <asm/global_data.h>
+ #include <asm/io.h>
+ #include <linux/libfdt.h>
++#include <linux/lzo.h>
++#include <u-boot/lz4.h>
+ #include <linux/printk.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+@@ -300,7 +302,8 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
+ 								    offset);
+ 
+ 		if (spl_decompression_enabled() &&
+-		    (image_comp == IH_COMP_GZIP || image_comp == IH_COMP_LZMA)) {
++		    (image_comp == IH_COMP_GZIP || image_comp == IH_COMP_LZMA ||
++		     image_comp == IH_COMP_LZ4 || image_comp == IH_COMP_LZO)) {
+ 			/*
+ 			 * An authenticated FIT is in memory, at or just above
+ 			 * the load address: copying the compressed data there
+@@ -371,7 +374,23 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
+ 			return -EIO;
+ 		}
+ 		length = loadEnd - CONFIG_SYS_LOAD_ADDR;
+-	} else {
++	} else if (IS_ENABLED(CONFIG_SPL_LZ4) && image_comp == IH_COMP_LZ4) {
++		size_t unc_len = CONFIG_SYS_BOOTM_LEN;
++
++		if (ulz4fn(src, length, load_ptr, &unc_len)) {
++			puts("Uncompressing error\n");
++			return -EIO;
++		}
++		length = unc_len;
++	} else if (IS_ENABLED(CONFIG_SPL_LZO) && image_comp == IH_COMP_LZO) {
++		size_t unc_len = CONFIG_SYS_BOOTM_LEN;
++
++		if (lzop_decompress(src, length, load_ptr, &unc_len)) {
++			puts("Uncompressing error\n");
++			return -EIO;
++		}
++		length = unc_len;
++	} else if (load_ptr != src) {
+ 		memmove(load_ptr, src, length);
+ 	}
+ 
+@@ -411,6 +430,71 @@ __weak int board_spl_fit_append_fdt_skip(const char *name)
+ 	return 0;	/* Do not skip */
+ }
+ 
++#if CONFIG_IS_ENABLED(LOAD_FIT_OVERLAY_CONF)
++/*
++ * Support for the bootm style of applying DT overlays from a FIT, as in
++ * "bootm <addr>#conf-base#conf-overlay1#conf-overlay2": the first
++ * configuration is the base DT, and each further one is a configuration of the
++ * same FIT whose 'fdt' image is an overlay, applied onto the base DT in that
++ * order. The 'fdt' property of the selected configuration is not the only
++ * place the SPL takes DTs from, the board adds the configurations it names.
++ */
++
++/**
++ * board_spl_fit_overlay_conf(): name of a configuration with a DT overlay
++ * @n:		Index of the overlay, from 0
++ *
++ * A board function that returns the name of the n-th configuration of the
++ * fitImage whose 'fdt' image is a DT overlay to apply onto the base DT, after
++ * the ones of the 'fdt' property of the selected configuration. It is the
++ * "#conf-overlay" part of the bootm argument, after the base configuration.
++ *
++ * Return:	The name, or NULL when there are no more.
++ */
++__weak const char *board_spl_fit_overlay_conf(int n)
++{
++	return NULL;
++}
++
++/*
++ * Get the name of the image of the n-th overlay the board asks for, and
++ * verify its configuration like the one of the base DT. It is not verified
++ * when the whole FIT is authenticated.
++ *
++ * Return:	0 on success, -E2BIG at the end of the list, -ENOENT to skip an
++ *		unknown configuration, or another error to stop.
++ */
++static int spl_fit_get_conf_overlay(const struct spl_load_info *info,
++				    const struct spl_fit_info *ctx, int n,
++				    const char **name)
++{
++	struct spl_fit_info octx = *ctx;
++	const char *conf = board_spl_fit_overlay_conf(n);
++	int confs;
++
++	if (!conf)
++		return -E2BIG;
++
++	confs = fdt_parent_offset(ctx->fit, ctx->conf_node);
++	if (confs < 0)
++		return -ENOENT;
++
++	octx.conf_node = fdt_subnode_offset(ctx->fit, confs, conf);
++	if (octx.conf_node < 0) {
++		printf("No overlay configuration %s\n", conf);
++		return -ENOENT;
++	}
++
++	if (CONFIG_IS_ENABLED(FIT_SIGNATURE) && !info->fit_authenticated &&
++	    fit_config_verify(ctx->fit, octx.conf_node)) {
++		printf("Bad signature of overlay configuration %s\n", conf);
++		return -EPERM;
++	}
++
++	return spl_fit_get_image_name(&octx, FIT_FDT_PROP, 0, name);
++}
++#endif
++
+ static int spl_fit_append_fdt(struct spl_image_info *spl_image,
+ 			      struct spl_load_info *info, ulong offset,
+ 			      const struct spl_fit_info *ctx)
+@@ -459,10 +543,30 @@ static int spl_fit_append_fdt(struct spl_image_info *spl_image,
+ #if CONFIG_IS_ENABLED(LOAD_FIT_APPLY_OVERLAY)
+ 		void *tmpbuffer = NULL;
+ 
++		bool conf_mode = false;
++		__maybe_unused int conf_idx = 0;
++
+ 		for (; ; index++) {
+ 			const char *str;
+ 
+-			ret = spl_fit_get_image_name(ctx, FIT_FDT_PROP, index, &str);
++			if (!conf_mode)
++				ret = spl_fit_get_image_name(ctx, FIT_FDT_PROP,
++							     index, &str);
++#if CONFIG_IS_ENABLED(LOAD_FIT_OVERLAY_CONF)
++			/*
++			 * The overlays of the 'fdt' property are done, go on
++			 * with the configurations the board names, as bootm
++			 * does with "#conf-overlay".
++			 */
++			if (!conf_mode && ret == -E2BIG)
++				conf_mode = true;
++			if (conf_mode) {
++				ret = spl_fit_get_conf_overlay(info, ctx,
++							       conf_idx++, &str);
++				if (ret == -ENOENT)
++					continue;
++			}
++#endif
+ 			if (ret == -E2BIG) {
+ 				debug("%s: No additional FDT node\n", __func__);
+ 				ret = 0;
+diff --git a/common/spl/spl_mmc.c b/common/spl/spl_mmc.c
+index d8ce3a84..1e103e04 100644
+--- a/common/spl/spl_mmc.c
++++ b/common/spl/spl_mmc.c
+@@ -233,6 +233,15 @@ static int __maybe_unused spl_mmc_fs_load(struct spl_image_info *spl_image,
+ 	return err;
+ }
+ 
++/*
++ * The partition the OS is loaded from in FS mode. The default is the one U-Boot
++ * is loaded from, a board with more than one set of them can pick.
++ */
++int __weak spl_mmc_fs_os_partition(struct mmc *mmc, int partition)
++{
++	return partition;
++}
++
+ static int spl_mmc_do_fs_boot(struct spl_image_info *spl_image,
+ 			      struct spl_boot_device *bootdev,
+ 			      struct mmc *mmc,
+@@ -264,6 +273,8 @@ static int spl_mmc_do_fs_boot(struct spl_image_info *spl_image,
+ 	}
+ #endif
+ 
++	partition = spl_mmc_fs_os_partition(mmc, partition);
++
+ 	if (!spl_start_uboot()) {
+ 		ret = spl_mmc_fs_load_os(spl_image, bootdev,
+ 					 mmc_get_blk_desc(mmc), partition);
+diff --git a/common/spl/spl_ubi.c b/common/spl/spl_ubi.c
+index e9ee7227..25d9d9e2 100644
+--- a/common/spl/spl_ubi.c
++++ b/common/spl/spl_ubi.c
+@@ -5,13 +5,34 @@
+  */
+ 
+ #include <config.h>
++#include <dm/ofnode.h>
+ #include <image.h>
+ #include <nand.h>
+ #include <onenand_uboot.h>
+ #include <ubispl.h>
+ #include <spl.h>
++#include <spl_load.h>
+ 
+ #if IS_ENABLED(CONFIG_SPL_OS_BOOT)
++#if IS_ENABLED(CONFIG_SPL_UBI_LOAD_BY_VOLNAME)
++/* The volume the kernel is loaded from, boards with more than one override it */
++__weak const char *spl_ubi_kernel_vol_name(void)
++{
++	return CONFIG_SPL_UBI_LOAD_KERNEL_VOLNAME;
++}
++#endif
++
++#if IS_ENABLED(CONFIG_SPL_UBI_LOAD_KERNEL_FIT)
++static ulong spl_ubi_mem_read(struct spl_load_info *load, ulong offset,
++			      ulong size, void *buf)
++{
++	if (buf != load->priv + offset)
++		memmove(buf, load->priv + offset, size);
++
++	return size;
++}
++#endif
++
+ int spl_ubi_load_image_os(struct spl_image_info *spl_image,
+ 			  struct spl_boot_device *bootdev,
+ 			  struct ubispl_info *info)
+@@ -20,7 +41,13 @@ int spl_ubi_load_image_os(struct spl_image_info *spl_image,
+ 	struct ubispl_load volumes[2];
+ 	int err;
+ 
++#if IS_ENABLED(CONFIG_SPL_UBI_LOAD_BY_VOLNAME)
++	volumes[0].vol_id = -1;
++	strncpy(volumes[0].name, spl_ubi_kernel_vol_name(),
++		UBI_VOL_NAME_MAX + 1);
++#else
+ 	volumes[0].vol_id = CONFIG_SPL_UBI_LOAD_KERNEL_ID;
++#endif
+ 	volumes[0].load_addr = (void *)CONFIG_SYS_LOAD_ADDR;
+ #if IS_ENABLED(CONFIG_SPL_OS_BOOT_ARGS)
+ 	volumes[1].vol_id = CONFIG_SPL_UBI_LOAD_ARGS_ID;
+@@ -34,13 +61,60 @@ int spl_ubi_load_image_os(struct spl_image_info *spl_image,
+ 		return err;
+ 
+ 	header = (struct legacy_img_hdr *)volumes[0].load_addr;
++#if IS_ENABLED(CONFIG_SPL_UBI_LOAD_KERNEL_FIT)
++	{
++		struct spl_load_info load;
++
++		/* The volume is in memory, the FIT is loaded from there */
++		spl_load_init(&load, spl_ubi_mem_read, header, 1);
++		err = spl_load(spl_image, bootdev, &load, 0, 0);
++		if (err)
++			return err;
++	}
++#else
+ 	spl_parse_image_header(spl_image, bootdev, header);
++#endif
+ 	puts("Linux loaded.\n");
+ 
+ 	return 0;
+ }
+ #endif
+ 
++#if IS_ENABLED(CONFIG_SPL_UBI_DETECT)
++/*
++ * The UBI area is the partition of the device tree with the label of the
++ * Kconfig, its PEBs are numbered from the start of the partition
++ */
++static int spl_ubi_partition(struct ubispl_info *info)
++{
++	ofnode parts, part;
++	u32 offset, size;
++
++	ofnode_for_each_compatible_node(parts, "fixed-partitions") {
++		ofnode_for_each_subnode(part, parts) {
++			const char *label = ofnode_read_string(part, "label");
++
++			if (!label ||
++			    strcmp(label, CONFIG_SPL_UBI_PARTITION_LABEL))
++				continue;
++
++			if (ofnode_read_u32_index(part, "reg", 0, &offset) ||
++			    ofnode_read_u32_index(part, "reg", 1, &size))
++				return -EINVAL;
++
++			info->peb_offset = offset / info->peb_size;
++			info->peb_count = size / info->peb_size;
++			if (info->peb_count > CONFIG_SPL_UBI_MAX_PEBS)
++				return -ENOSPC;
++
++			return 0;
++		}
++	}
++
++	return -ENOENT;
++}
++#endif
++
+ int spl_ubi_load_image(struct spl_image_info *spl_image,
+ 		       struct spl_boot_device *bootdev)
+ {
+@@ -69,10 +143,21 @@ int spl_ubi_load_image(struct spl_image_info *spl_image,
+ 	info.ubi = (struct ubi_scan_info *)CONFIG_SPL_UBI_INFO_ADDR;
+ 	info.fastmap = IS_ENABLED(CONFIG_MTD_UBI_FASTMAP);
+ 
++#if IS_ENABLED(CONFIG_SPL_UBI_DETECT)
++	ret = spl_ubi_partition(&info);
++	if (!ret)
++		ret = ubispl_detect_geometry(&info);
++	if (ret) {
++		printf("%s: No UBI in the \"%s\" partition: %d\n", __func__,
++		       CONFIG_SPL_UBI_PARTITION_LABEL, ret);
++		goto out;
++	}
++#else
+ 	info.peb_offset = CONFIG_SPL_UBI_PEB_OFFSET;
+ 	info.vid_offset = CONFIG_SPL_UBI_VID_OFFSET;
+ 	info.leb_start = CONFIG_SPL_UBI_LEB_START;
+ 	info.peb_count = CONFIG_SPL_UBI_MAX_PEBS - info.peb_offset;
++#endif
+ 
+ #if CONFIG_IS_ENABLED(OS_BOOT)
+ 	if (!spl_start_uboot()) {
+@@ -110,4 +195,6 @@ out:
+ }
+ /* Use priorty 0 so that Ubi will override NAND and ONENAND methods */
+ SPL_LOAD_IMAGE_METHOD("NAND", 0, BOOT_DEVICE_NAND, spl_ubi_load_image);
++#ifndef CONFIG_ARCH_K3
+ SPL_LOAD_IMAGE_METHOD("OneNAND", 0, BOOT_DEVICE_ONENAND, spl_ubi_load_image);
++#endif
+diff --git a/configs/carbon_am62l_emmc_falcon_defconfig b/configs/carbon_am62l_emmc_falcon_defconfig
+new file mode 100644
+index 00000000..dcd02d6f
+--- /dev/null
++++ b/configs/carbon_am62l_emmc_falcon_defconfig
+@@ -0,0 +1,2 @@
++#include <configs/carbon_am62l_emmc_defconfig>
++#include <configs/carbon_am62l_falcon.config>
+diff --git a/configs/carbon_am62l_falcon.config b/configs/carbon_am62l_falcon.config
+new file mode 100644
+index 00000000..9bb9d412
+--- /dev/null
++++ b/configs/carbon_am62l_falcon.config
+@@ -0,0 +1,34 @@
++# Falcon boot: the A53 SPL starts the kernel FIT from the same volume U-Boot
++# loads it from, with no U-Boot. SPL_OS_BOOT_SECURE makes a failure to load the
++# kernel an error instead of a fallback to U-Boot.
++CONFIG_SPL_OS_BOOT=y
++CONFIG_SPL_OS_BOOT_SECURE=y
++CONFIG_SPL_LOAD_FIT=y
++CONFIG_SPL_LZO=y
++CONFIG_SPL_FS_LOAD_KERNEL_NAME="kernel.itb"
++CONFIG_SPL_DOS_PARTITION=y
++CONFIG_SPL_EFI_PARTITION=y
++CONFIG_SPL_PARTITIONS=y
++CONFIG_OF_BOARD_SETUP=y
++# CONFIG_SPL_ENV_SUPPORT is not set
++# CONFIG_SPL_SYS_MMCSD_RAW_MODE is not set
++
++# The SPL runs from the DRAM at 0x82000000, with its stack, heap and BSS up to
++# 0x85000000. The kernel is loaded at 0x86000000, 2MiB aligned and past all
++# that (the load address of the kernel FIT, UBOOT_LOADADDRESS), and its device
++# tree follows it. SYS_LOAD_ADDR is where the FIT of the kernel, which TIFS
++# authenticates in place, or a compressed kernel, is read to: past the end of
++# the kernel (SYS_BOOTM_LEN) and below the 0x90000000 of the ramdisk.
++CONFIG_SYS_LOAD_ADDR=0x8c000000
++CONFIG_SYS_BOOTM_LEN=0x4000000
++
++# The radio is detected and the DT updated before the kernel starts, as U-Boot
++# proper does it.
++CONFIG_SPL_BOARD_INIT=y
++CONFIG_SPL_SUMMIT_SDIO_PNP=y
++
++# Apply the DT overlays of the conf variable, as U-Boot proper does with bootm
++CONFIG_SPL_SUMMIT_FALCON_OVERLAYS=y
++
++# Not used, the kernel is not loaded from raw NAND, but Kconfig requires a value
++CONFIG_SYS_NAND_SPL_KERNEL_OFFS=0x0
+diff --git a/configs/carbon_am62l_falcon_defconfig b/configs/carbon_am62l_falcon_defconfig
+new file mode 100644
+index 00000000..8717a88b
+--- /dev/null
++++ b/configs/carbon_am62l_falcon_defconfig
+@@ -0,0 +1,24 @@
++#include <configs/carbon_am62l_defconfig>
++#include <configs/carbon_am62l_falcon.config>
++
++# The kernel is in the UBI volume kernel_a or kernel_b of the ubi partition of
++# the NAND. The geometry of the UBI is read from the partition of the device
++# tree and the EC header. The other values size the scan data, which is placed
++# past the end of the kernel and below SYS_LOAD_ADDR. The scan reads every
++# static volume, so MAX_VOL_LEBS covers the largest, rootfs (256 MiB).
++CONFIG_SPL_UBI=y
++CONFIG_SPL_UBI_DETECT=y
++CONFIG_SPL_UBI_LOAD_BY_VOLNAME=y
++CONFIG_SPL_UBI_LOAD_KERNEL_FIT=y
++CONFIG_SPL_UBI_LOAD_KERNEL_VOLNAME="kernel_a"
++CONFIG_SPL_UBI_LOAD_MONITOR_ID=0
++CONFIG_SPL_UBI_LOAD_MONITOR_VOLNAME=""
++CONFIG_SPL_UBI_MAX_VOL_LEBS=1100
++CONFIG_SPL_UBI_MAX_PEB_SIZE=262144
++CONFIG_SPL_UBI_MAX_PEBS=4096
++CONFIG_SPL_UBI_INFO_ADDR=0x8a000000
++CONFIG_SPL_UBI_VOL_IDS=8
++
++# The saved environment is in the two redundant copies of the NAND, which
++# U-Boot writes alternately: the SPL uses the newer valid one
++CONFIG_SPL_SUMMIT_FALCON_ENV_NAND=y
+diff --git a/drivers/mtd/ubispl/ubispl.c b/drivers/mtd/ubispl/ubispl.c
+index 0143caa0..7de06de9 100644
+--- a/drivers/mtd/ubispl/ubispl.c
++++ b/drivers/mtd/ubispl/ubispl.c
+@@ -139,7 +139,7 @@ static int vtbl_check(struct ubi_scan_info *ubi,
+ 			goto bad;
+ 		}
+ 
+-		n = alignment & (CONFIG_SPL_UBI_VID_OFFSET - 1);
++		n = alignment & (ubi->vid_offset - 1);
+ 		if (alignment != 1 && n) {
+ 			err = 5;
+ 			goto bad;
+@@ -424,17 +424,36 @@ static int assign_aeb_to_av(struct ubi_scan_info *ubi, u32 pnum, u32 lnum,
+ 
+ 	ubi->fastmap_pebs++;
+ 
+-#ifndef CONFIG_SPL_UBI_LOAD_BY_VOLNAME
++	vh = ubi->blockinfo + pnum;
++
++#ifdef CONFIG_SPL_UBI_LOAD_BY_VOLNAME
++	/*
++	 * The volume to load is not known before the volume table is read.
++	 * Read the VID headers of that volume table and of the last LEB of
++	 * each volume, as the caller expects, and take the others from the
++	 * fastmap: ubi_load_block() reads the VID header of each LEB of the
++	 * volume it loads, and no other.
++	 */
++	if (vol_id == UBI_LAYOUT_VOLUME_ID)
++		return ubi_scan_vid_hdr(ubi, vh, pnum);
++
++	if (vol_id >= UBI_SPL_VOL_IDS || vol_type != UBI_STATIC_VOLUME)
++		return 0;
++
++	if (lnum + 1 == used)
++		return ubi_scan_vid_hdr(ubi, vh, pnum);
++
++	return ubi_add_peb_to_vol(ubi, vh, vol_id, pnum, lnum);
++#else
+ 	if (vol_id >= UBI_SPL_VOL_IDS || vol_type != UBI_STATIC_VOLUME)
+ 		return 0;
+ 
+ 	/* We are only interested in the volumes to load */
+ 	if (!test_bit(vol_id, ubi->toload))
+ 		return 0;
+-#endif
+-	vh = ubi->blockinfo + pnum;
+ 
+ 	return ubi_scan_vid_hdr(ubi, vh, pnum);
++#endif
+ }
+ 
+ static int scan_pool(struct ubi_scan_info *ubi, __be32 *pebs, int pool_size)
+@@ -900,6 +919,7 @@ static void ipl_scan(struct ubi_scan_info *ubi)
+ 	 * Continue scanning, ignore errors, we might find what we are
+ 	 * looking for,
+ 	 */
++	ubi_msg("Scanning all %u PEBs", ubi->peb_count);
+ 	for (; pnum < ubi->peb_count; pnum++)
+ 		ubi_scan_vid_hdr(ubi, ubi->blockinfo + pnum, pnum);
+ }
+@@ -942,8 +962,8 @@ static int ubi_load_block(struct ubi_scan_info *ubi, uint8_t *laddr,
+ 	vh = ubi->blockinfo + pnum;
+ 
+ 	if (!test_bit(pnum, ubi->scanned)) {
+-		ubi_warn("Vol: %u LEB %u PEB %u not yet scanned", vol_id,
+-			 lnum, pnum);
++		ubi_dbg("Vol: %u LEB %u PEB %u not yet scanned", vol_id,
++			lnum, pnum);
+ 		if (ubi_rescan_fm_vid_hdr(ubi, vh, pnum, vol_id, lnum))
+ 			goto find_other;
+ 	}
+@@ -1001,8 +1021,8 @@ find_other:
+ 			continue;
+ 
+ 		if (!test_bit(pnum, ubi->scanned)) {
+-			ubi_warn("Vol: %u LEB %u PEB %u not yet scanned",
+-				 vol_id, lnum, pnum);
++			ubi_dbg("Vol: %u LEB %u PEB %u not yet scanned",
++				vol_id, lnum, pnum);
+ 			if (ubi_rescan_fm_vid_hdr(ubi, tmp, pnum, vol_id, lnum))
+ 				continue;
+ 		}
+@@ -1062,6 +1082,38 @@ static int ipl_load(struct ubi_scan_info *ubi, const u32 vol_id, uint8_t *laddr)
+ 	return len;
+ }
+ 
++/* The EC header of one of the first PEBs is enough, the others are the same */
++#define UBI_DETECT_PEBS	16
++
++int ubispl_detect_geometry(struct ubispl_info *info)
++{
++	struct ubi_ec_hdr ec;
++	u32 pnum, vid_offset, leb_start;
++
++	for (pnum = 0; pnum < min(info->peb_count, (u32)UBI_DETECT_PEBS);
++	     pnum++) {
++		if (info->read(pnum + info->peb_offset, 0, sizeof(ec), &ec))
++			continue;
++
++		if (be32_to_cpu(ec.magic) != UBI_EC_HDR_MAGIC ||
++		    crc32(UBI_CRC32_INIT, &ec, UBI_EC_HDR_SIZE_CRC) !=
++		    be32_to_cpu(ec.hdr_crc))
++			continue;
++
++		vid_offset = be32_to_cpu(ec.vid_hdr_offset);
++		leb_start = be32_to_cpu(ec.data_offset);
++		if (vid_offset + UBI_VID_HDR_SIZE > leb_start ||
++		    leb_start >= info->peb_size)
++			return -EINVAL;
++
++		info->vid_offset = vid_offset;
++		info->leb_start = leb_start;
++		return 0;
++	}
++
++	return -ENODEV;
++}
++
+ int ubispl_load_volumes(struct ubispl_info *info, struct ubispl_load *lvols,
+ 			int nrvols)
+ {
+@@ -1099,7 +1151,9 @@ retry:
+ 	for (i = 0; i < nrvols; i++) {
+ 		struct ubispl_load *lv = lvols + i;
+ 
+-		generic_set_bit(lv->vol_id, ubi->toload);
++		/* A volume to load by name has no id yet */
++		if (lv->vol_id >= 0)
++			generic_set_bit(lv->vol_id, ubi->toload);
+ 	}
+ 
+ 	ipl_scan(ubi);
+@@ -1112,9 +1166,9 @@ retry:
+ 			for (int j = 0; j < UBI_SPL_VOL_IDS; j++) {
+ 				int len = be16_to_cpu(ubi->vtbl[j].name_len);
+ 
+-				if (strncmp(lv->name,
+-					    ubi->vtbl[j].name,
+-					    len) == 0) {
++				if (len == strlen(lv->name) &&
++				    !strncmp(lv->name, ubi->vtbl[j].name,
++					     len)) {
+ 					lv->vol_id = j;
+ 					break;
+ 				}
+diff --git a/include/spl.h b/include/spl.h
+index 499ce7d6..e642a6a4 100644
+--- a/include/spl.h
++++ b/include/spl.h
+@@ -1202,7 +1202,8 @@ int spl_load_fit_image(struct spl_image_info *spl_image,
+  */
+ static inline bool spl_decompression_enabled(void)
+ {
+-	return IS_ENABLED(CONFIG_SPL_GZIP) || IS_ENABLED(CONFIG_SPL_LZMA);
++	return IS_ENABLED(CONFIG_SPL_GZIP) || IS_ENABLED(CONFIG_SPL_LZMA) ||
++	       IS_ENABLED(CONFIG_SPL_LZ4) || IS_ENABLED(CONFIG_SPL_LZO);
+ }
+ 
+ /**
+diff --git a/include/ubispl.h b/include/ubispl.h
+index ecfe0c93..0cca84df 100644
+--- a/include/ubispl.h
++++ b/include/ubispl.h
+@@ -83,6 +83,14 @@ struct ubispl_load {
+ 	void		*load_addr;
+ };
+ 
++/**
++ * ubispl_detect_geometry - Read the VID header and data offsets from flash
++ * @info:	Pointer to the ubi scan info structure, with the peb_size,
++ *		peb_offset, peb_count and read members set. Sets vid_offset
++ *		and leb_start.
++ */
++int ubispl_detect_geometry(struct ubispl_info *info);
++
+ /**
+  * ubispl_load_volumes - Scan flash and load volumes
+  * @info:	Pointer to the ubi scan info structure

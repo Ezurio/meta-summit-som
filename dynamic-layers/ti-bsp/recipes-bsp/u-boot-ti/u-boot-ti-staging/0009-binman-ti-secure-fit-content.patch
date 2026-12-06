@@ -1,0 +1,349 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 6 Dec 2026 07:29:28 -0500
+Subject: [PATCH] binman: ti-secure: allow a FIT as the content
+
+A ti-secure entry can have a FIT as its content: the certificate covers the
+FIT as a whole, with the data of the images that follows the FIT structure
+when it is external. The FIT is not built again for the image, and an entry
+of it that is not ready yet makes the FIT wait, so the certificate is made
+from the final FIT. The FIT can be encrypted as a whole as well.
+
+A template node that is merged with a node of its target keeps its phandle,
+so it can be the content of a ti-secure entry of the template.
+
+Upstream-Status: Pending
+---
+ tools/binman/etype/fit.py                     |  7 ++
+ tools/binman/etype/ti_secure.py               | 14 +++-
+ tools/binman/ftest.py                         | 75 +++++++++++++++++++
+ tools/binman/test/vendor/ti_secure_fit.dts    | 36 +++++++++
+ .../test/vendor/ti_secure_fit_encrypt.dts     | 32 ++++++++
+ .../test/vendor/ti_secure_fit_external.dts    | 33 ++++++++
+ .../test/vendor/ti_secure_fit_template.dts    | 42 +++++++++++
+ tools/dtoc/fdt.py                             |  4 +-
+ 8 files changed, 241 insertions(+), 2 deletions(-)
+ create mode 100644 tools/binman/test/vendor/ti_secure_fit.dts
+ create mode 100644 tools/binman/test/vendor/ti_secure_fit_encrypt.dts
+ create mode 100644 tools/binman/test/vendor/ti_secure_fit_external.dts
+ create mode 100644 tools/binman/test/vendor/ti_secure_fit_template.dts
+
+diff --git a/tools/binman/etype/fit.py b/tools/binman/etype/fit.py
+index db40479d30e..dc21302d7e7 100644
+--- a/tools/binman/etype/fit.py
++++ b/tools/binman/etype/fit.py
+@@ -601,6 +601,13 @@ class Entry_fit(Entry_section):
+         Returns:
+             bytes: Contents of the section
+         """
++        # An entry which uses the FIT, like a certificate over it, may ask for
++        # it before the images are ready
++        if not required:
++            for entry in self._priv_entries.values():
++                if entry.GetData(False) is None:
++                    return None
++
+         data = self._build_input()
+         uniq = self.GetUniqueName()
+         input_fname = tools.get_output_filename(f'{uniq}.itb')
+diff --git a/tools/binman/etype/ti_secure.py b/tools/binman/etype/ti_secure.py
+index 30626e8ca6c..77ed7cf8a74 100644
+--- a/tools/binman/etype/ti_secure.py
++++ b/tools/binman/etype/ti_secure.py
+@@ -6,6 +6,7 @@
+ # Support for generation of TI secured binary blobs
+ 
+ from binman.entry import EntryArg
++from binman.etype.section import Entry_section
+ from binman.etype.x509_cert import Entry_x509_cert
+ from dataclasses import dataclass
+ 
+@@ -185,7 +186,18 @@ class Entry_ti_secure(Entry_x509_cert):
+ 
+     def GetContents(self, required):
+         data = super().GetContents(required)
+-        if data is None or not self.encrypt:
++        if data is None:
++            return data
++
++        # The certificate is for this data, so a section, like a FIT, must not
++        # be built again for the image
++        for phandle in self.content:
++            node = self._node.GetFdt().LookupPhandle(phandle)
++            entry = self.section.FindEntryByNode(node)
++            if isinstance(entry, Entry_section):
++                entry.mark_build_done()
++
++        if not self.encrypt:
+             return data
+ 
+         # Already done, since the content entry now has the encrypted data
+diff --git a/tools/binman/ftest.py b/tools/binman/ftest.py
+index c902f124201..73fe76e3b9a 100644
+--- a/tools/binman/ftest.py
++++ b/tools/binman/ftest.py
+@@ -7224,6 +7224,81 @@ fdt         fdtmap                Extract the devicetree blob from the fdtmap
+                                    entry_args=entry_args)[0]
+         self.assertEqual(TI_UNSECURE_DATA, data[-len(TI_UNSECURE_DATA):])
+ 
++    def testPackTiSecureFit(self):
++        """Test that a FIT with a TI secured image is secured as a whole"""
++        TestFunctional._MakeInputFile('ti_enc.key', bytes(range(32)))
++        entry_args = {
++            'keyfile': self.TestFile('key.key'),
++            'ti-enc-key-path': 'ti_enc.key',
++        }
++        data = self._DoReadFileDtb('vendor/ti_secure_fit.dts',
++                                   entry_args=entry_args)[0]
++
++        # The FIT follows the certificate of the whole FIT, and is not
++        # encrypted, but the data of the image is, as it has its own
++        fit_pos = data.index(bytes.fromhex('d00dfeed'))
++        cert = data[:fit_pos]
++        self.assertIn(hashlib.sha512(data[fit_pos:]).digest(), cert)
++        self.assertNotIn(bytes.fromhex('2b06010401822601' + '04'), cert)
++        self.assertNotIn(TI_UNSECURE_DATA, data)
++
++    def testPackTiSecureFitExternal(self):
++        """Test that the external data of a FIT is covered by its certificate"""
++        entry_args = {'keyfile': self.TestFile('key.key')}
++        data = self._DoReadFileDtb('vendor/ti_secure_fit_external.dts',
++                                   entry_args=entry_args)[0]
++
++        fit_pos = data.index(bytes.fromhex('d00dfeed'))
++        cert = data[:fit_pos]
++        self.assertIn(hashlib.sha512(data[fit_pos:]).digest(), cert)
++
++        # The data is after the FIT structure, which has no copy of it
++        fdt_size = struct.unpack('>I', data[fit_pos + 4:fit_pos + 8])[0]
++        self.assertEqual(U_BOOT_DATA, data[fit_pos + fdt_size:][:len(U_BOOT_DATA)])
++        self.assertNotIn(U_BOOT_DATA, data[fit_pos:fit_pos + fdt_size])
++
++    def testPackTiSecureFitTemplate(self):
++        """Test a template with an entry that has the FIT it merges with as content"""
++        entry_args = {'keyfile': self.TestFile('key.key')}
++        data = self._DoReadFileDtb('vendor/ti_secure_fit_template.dts',
++                                   entry_args=entry_args)[0]
++        fit_pos = data.index(bytes.fromhex('d00dfeed'))
++        self.assertIn(hashlib.sha512(data[fit_pos:]).digest(), data[:fit_pos])
++        self.assertIn(U_BOOT_DATA, data[fit_pos:])
++
++    def testPackTiSecureFitEncrypt(self):
++        """Test that a FIT can be encrypted as a whole"""
++        key = bytes(range(32))
++        TestFunctional._MakeInputFile('ti_enc.key', key)
++        entry_args = {
++            'keyfile': self.TestFile('key.key'),
++            'ti-enc-key-path': 'ti_enc.key',
++        }
++        data = self._DoReadFileDtb('vendor/ti_secure_fit_encrypt.dts',
++                                   entry_args=entry_args)[0]
++        self.assertNotIn(bytes.fromhex('d00dfeed'), data)
++        self.assertNotIn(TI_UNSECURE_DATA, data)
++
++        # The certificate has the hash of the encrypted FIT, which is at the
++        # end of the image, and the IV
++        for size in range(16, len(data), 16):
++            if hashlib.sha512(data[-size:]).digest() in data[:-size]:
++                break
++        else:
++            self.fail('The hash of the encrypted FIT is not in the certificate')
++        cert = data[:-size]
++        iv_pos = cert.index(b'\x04\x10') + 2
++        iv = cert[iv_pos:iv_pos + 16]
++
++        enc_fname = tools.get_output_filename('ti_encrypted.bin')
++        tools.write_file(enc_fname, data[-size:])
++        dec = command.run_pipe([['openssl', 'enc', '-d', '-aes-256-cbc',
++                                 '-nopad', '-K', key.hex(), '-iv', iv.hex(),
++                                 '-in', enc_fname]], capture=True,
++                               binary=True).stdout
++        self.assertEqual(bytes.fromhex('d00dfeed'), dec[:4])
++        self.assertIn(TI_UNSECURE_DATA, dec)
++
+     def testPackTiSecureFirewall(self):
+         """Test that an image with a TI secured binary can be created"""
+         keyfile = self.TestFile('key.key')
+diff --git a/tools/binman/test/vendor/ti_secure_fit.dts b/tools/binman/test/vendor/ti_secure_fit.dts
+new file mode 100644
+index 00000000000..4ef19887524
+--- /dev/null
++++ b/tools/binman/test/vendor/ti_secure_fit.dts
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: GPL-2.0+
++
++/dts-v1/;
++
++/ {
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	binman {
++		pad-byte = <0xff>;
++		ti-secure {
++			content = <&whole_fit>;
++			no-encrypt;
++		};
++		whole_fit: fit {
++			description = "test";
++			#address-cells = <1>;
++			images {
++				u-boot {
++					description = "U-Boot";
++					type = "firmware";
++					arch = "arm";
++					os = "u-boot";
++					compression = "none";
++					load = <0x1000>;
++					ti-secure {
++						content = <&unsecure_binary>;
++					};
++					unsecure_binary: blob-ext {
++						filename = "ti_unsecure.bin";
++					};
++				};
++			};
++		};
++	};
++};
+diff --git a/tools/binman/test/vendor/ti_secure_fit_encrypt.dts b/tools/binman/test/vendor/ti_secure_fit_encrypt.dts
+new file mode 100644
+index 00000000000..5ff31f6ebe9
+--- /dev/null
++++ b/tools/binman/test/vendor/ti_secure_fit_encrypt.dts
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: GPL-2.0+
++
++/dts-v1/;
++
++/ {
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	binman {
++		ti-secure {
++			content = <&whole_fit>;
++		};
++		whole_fit: fit {
++			description = "test";
++			fit,external-offset = <0>;
++			#address-cells = <1>;
++			images {
++				u-boot {
++					description = "U-Boot";
++					type = "firmware";
++					arch = "arm";
++					os = "u-boot";
++					compression = "none";
++					load = <0x1000>;
++					blob-ext {
++						filename = "ti_unsecure.bin";
++					};
++				};
++			};
++		};
++	};
++};
+diff --git a/tools/binman/test/vendor/ti_secure_fit_external.dts b/tools/binman/test/vendor/ti_secure_fit_external.dts
+new file mode 100644
+index 00000000000..a53275fcf17
+--- /dev/null
++++ b/tools/binman/test/vendor/ti_secure_fit_external.dts
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: GPL-2.0+
++
++/dts-v1/;
++
++/ {
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	binman {
++		pad-byte = <0xff>;
++		ti-secure {
++			content = <&whole_fit>;
++			no-encrypt;
++		};
++		whole_fit: fit {
++			description = "test";
++			fit,external-offset = <0>;
++			#address-cells = <1>;
++			images {
++				u-boot {
++					description = "U-Boot";
++					type = "firmware";
++					arch = "arm";
++					os = "u-boot";
++					compression = "none";
++					load = <0x1000>;
++					u-boot {
++					};
++				};
++			};
++		};
++	};
++};
+diff --git a/tools/binman/test/vendor/ti_secure_fit_template.dts b/tools/binman/test/vendor/ti_secure_fit_template.dts
+new file mode 100644
+index 00000000000..14fe8d9154e
+--- /dev/null
++++ b/tools/binman/test/vendor/ti_secure_fit_template.dts
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: GPL-2.0+
++
++/dts-v1/;
++
++/ {
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	binman {
++		multiple-images;
++
++		fit_template: template-1 {
++			pad-byte = <0xff>;
++			ti-secure {
++				content = <&whole_fit>;
++				no-encrypt;
++			};
++			whole_fit: fit {
++				description = "test";
++				#address-cells = <1>;
++			};
++		};
++
++		image {
++			insert-template = <&fit_template>;
++			fit {
++				images {
++					u-boot {
++						description = "U-Boot";
++						type = "firmware";
++						arch = "arm";
++						os = "u-boot";
++						compression = "none";
++						load = <0x1000>;
++						u-boot {
++						};
++					};
++				};
++			};
++		};
++	};
++};
+diff --git a/tools/dtoc/fdt.py b/tools/dtoc/fdt.py
+index 991a36b9879..8b134043f2e 100644
+--- a/tools/dtoc/fdt.py
++++ b/tools/dtoc/fdt.py
+@@ -779,8 +779,10 @@ class Node:
+         for phandle in phandle_list.__reversed__():
+             parent = self.GetFdt().LookupPhandle(phandle)
+             tout.debug(f'adding template {parent.path} to node {self.path}')
++            # Copy the phandles too, so that a node of the template which is
++            # merged with one of this node can be referenced by its label
+             for node in parent.subnodes.__reversed__():
+-                dst = self.copy_node(node)
++                dst = self.copy_node(node, True)
+ 
+             tout.debug(f'merge props from {parent.path} to {self.path}')
+             self.merge_props(parent, False)
