@@ -78,7 +78,7 @@
 		gpios = <&gpio2 10 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 
-		startup-delay-us = <30000>;
+		startup-delay-us = <40000>;
 		off-on-delay-us = <100>;
 	};
 

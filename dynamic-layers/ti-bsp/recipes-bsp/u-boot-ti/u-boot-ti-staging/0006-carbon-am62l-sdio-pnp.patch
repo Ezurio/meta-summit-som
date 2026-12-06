@@ -65,7 +65,7 @@ index eb31a63..ad7171c 100644
  		gpios = <&exp0 0 GPIO_ACTIVE_HIGH>;
  		enable-active-high;
 +
-+		startup-delay-us = <30000>;
++		startup-delay-us = <40000>;
 +		off-on-delay-us = <100>;
  	};
  
