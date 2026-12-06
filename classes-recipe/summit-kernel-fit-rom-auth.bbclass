@@ -37,6 +37,14 @@ SUMMIT_KERNEL_ROM_AUTH_SETUP_ENV ?= ""
 # The boot loader does not verify a FIT signature
 FIT_KERNEL_SIGN_ENABLE = "0"
 
+# With SECURE_BOOT the ROM authenticates the whole FIT, so the images have no
+# hash nodes to verify. Without it nothing authenticates the FIT, and the
+# boot loader checks the hashes.
+python () {
+    if d.getVar('SECURE_BOOT') == '1':
+        d.setVar('FIT_HASH_ALG', '')
+}
+
 # A new key or certificate signs again
 SUMMIT_KERNEL_ROM_AUTH_INPUTS:hab4 = "${SPSDK_HAB_SRK_TABLE}:True ${SPSDK_HAB_CSF_CERT}:True ${SPSDK_HAB_IMG_CERT}:True ${@'${SIG_SUPPORT_PATH}/dek.bin:True ${SIG_SUPPORT_PATH}/dek_blob.bin:True' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
 SUMMIT_KERNEL_ROM_AUTH_INPUTS:ahab = "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml:True"

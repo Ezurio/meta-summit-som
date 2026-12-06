@@ -32,6 +32,9 @@ FIT_DEPLOY_SOURCE = "${B}/fitImage.signed"
 # The boot loader does not verify a FIT signature
 FIT_KERNEL_SIGN_ENABLE = "0"
 
+# The ROM authenticates the whole FIT, so the images have no hash nodes to verify
+FIT_HASH_ALG = ""
+
 # A new key wraps again. The Cloud HSM key wrappers are not local files.
 SUMMIT_KERNEL_ROM_AUTH_KEYS = "${SIG_KEY_PATH}/smpk.key:True ${@'${SIG_KEY_PATH}/smek.key:True' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
 do_compile_fit[file-checksums] += "${@'' if d.getVar('CLOUD_HSM_BACKEND') else d.getVar('SUMMIT_KERNEL_ROM_AUTH_KEYS')}"
