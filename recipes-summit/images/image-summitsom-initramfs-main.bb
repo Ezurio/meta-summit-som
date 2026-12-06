@@ -54,6 +54,10 @@ EOF
 }
 
 do_create_archive:prepend() {
+    # An empty INITRAMFS_IMAGE makes ARCHIVE_PATH == DEPLOY_DIR_IMAGE and the rm -rf below wipes it
+    if [ -z "${ARCHIVE_DIR_NAME}" ]; then
+        bbfatal "INITRAMFS_IMAGE is not set; build with a *-initramfs distro (e.g. DISTRO=summitsom-rescue-initramfs)"
+    fi
     rm -rf "${ARCHIVE_PATH}"
     install -d "${ARCHIVE_PATH}"
     for file in ${RESCUE_FILES}; do
