@@ -46,13 +46,13 @@ Upstream-Status: Inappropriate [Summit specific boot flow]
  common/spl/spl_fit.c                          | 108 ++++++-
  common/spl/spl_mmc.c                          |  11 +
  common/spl/spl_ubi.c                          |  87 ++++++
- configs/carbon_am62l_emmc_falcon_defconfig    |   2 +
+ configs/carbon_am62l_emmc_falcon_defconfig    |   6 +
  configs/carbon_am62l_falcon.config            |  34 +++
  configs/carbon_am62l_falcon_defconfig         |  24 ++
  drivers/mtd/ubispl/ubispl.c                   |  70 ++++-
  include/spl.h                                 |   3 +-
  include/ubispl.h                              |   8 +
- 19 files changed, 986 insertions(+), 14 deletions(-)
+ 19 files changed, 990 insertions(+), 14 deletions(-)
  create mode 100644 board/summit/common/falcon-common.c
  create mode 100644 board/summit/common/falcon-overlays.c
  create mode 100644 configs/carbon_am62l_emmc_falcon_defconfig
@@ -1167,9 +1167,13 @@ new file mode 100644
 index 00000000..dcd02d6f
 --- /dev/null
 +++ b/configs/carbon_am62l_emmc_falcon_defconfig
-@@ -0,0 +1,2 @@
+@@ -0,0 +1,6 @@
 +#include <configs/carbon_am62l_emmc_defconfig>
 +#include <configs/carbon_am62l_falcon.config>
++
++# The kernel is in the FAT partition. With the eMMC boot support the SPL boots
++# the eMMC in the raw boot mode, which has no falcon support.
++# CONFIG_SUPPORT_EMMC_BOOT is not set
 diff --git a/configs/carbon_am62l_falcon.config b/configs/carbon_am62l_falcon.config
 new file mode 100644
 index 00000000..9bb9d412
