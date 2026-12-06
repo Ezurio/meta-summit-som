@@ -13,18 +13,19 @@ defconfigs and set the serial number in SPL (spl_board_init) and in U-Boot
 proper (board_late_init).
 
 Upstream-Status: Inappropriate [Carbon specific]
-
 ---
- arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi |  28 ++++
- board/summit/carbon-am62l/Makefile               |   1 +
- board/summit/carbon-am62l/carbon-am62l.c         |   9 ++
- board/summit/common/common.h                     |   1 +
- board/summit/common/eeprom-common.c              |  88 +++++++++++++
- board/summit/common/eeprom-common.h              |   8 ++
- configs/carbon_am62l_emmc_usb_defconfig          |   9 ++
- configs/carbon_am62l_usb_defconfig               |   9 ++
- drivers/rtc/rv3028.c                             | 159 +++++++++++++++++++++++
+ .../dts/k3-am62l-carbon-minimal-u-boot.dtsi   |  28 +++
+ board/summit/carbon-am62l/Makefile            |   1 +
+ board/summit/carbon-am62l/carbon-am62l.c      |   9 +
+ board/summit/common/common.h                  |   1 +
+ board/summit/common/eeprom-common.c           |  88 ++++++++++
+ board/summit/common/eeprom-common.h           |   8 +
+ configs/carbon_am62l_emmc_usb_defconfig       |   9 +
+ configs/carbon_am62l_usb_defconfig            |   9 +
+ drivers/rtc/rv3028.c                          | 159 ++++++++++++++++++
  9 files changed, 312 insertions(+)
+ create mode 100644 board/summit/common/eeprom-common.c
+ create mode 100644 board/summit/common/eeprom-common.h
 
 diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 index cf825275b41..2105d9a7696 100644
@@ -82,11 +83,11 @@ index 5fc0508ffe5..5785a7a53d1 100644
  obj-y	+= carbon-am62l.o ../common/k3-common.o
 +obj-$(CONFIG_$(PHASE_)NVMEM) += ../common/eeprom-common.o
 diff --git a/board/summit/carbon-am62l/carbon-am62l.c b/board/summit/carbon-am62l/carbon-am62l.c
-index 80f00a954f8..f95630fb3c1 100644
+index 90c58d0ba0a..23f333f8fde 100644
 --- a/board/summit/carbon-am62l/carbon-am62l.c
 +++ b/board/summit/carbon-am62l/carbon-am62l.c
-@@ -18,6 +18,12 @@ int board_init(void)
- }
+@@ -13,6 +13,12 @@
+ #include "../common/common.h"
  
  #ifdef CONFIG_SPL_BUILD
 +void spl_board_init(void)
@@ -98,7 +99,7 @@ index 80f00a954f8..f95630fb3c1 100644
  /* Pass the memory size, taken from TF-A, to U-Boot proper and the OS */
  void spl_perform_board_fixups(struct spl_image_info *spl_image)
  {
-@@ -33,6 +39,9 @@ int board_late_init(void)
+@@ -28,6 +34,9 @@ int board_late_init(void)
  	env_set("board_rev", "AM62Lx");
  #endif
  
@@ -437,5 +438,3 @@ index b14d2a246ff..efa0b7aaca9 100644
 +	.of_match = rv3028_eeprom_ids,
 +	.ops	= &rv3028_eeprom_ops,
 +};
--- 
-2.43.0

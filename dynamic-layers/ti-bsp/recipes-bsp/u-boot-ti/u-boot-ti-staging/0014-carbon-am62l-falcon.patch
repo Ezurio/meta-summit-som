@@ -43,16 +43,16 @@ Upstream-Status: Inappropriate [Summit specific boot flow]
  board/summit/common/falcon-overlays.c         | 269 ++++++++++++++++++
  boot/Kconfig                                  |  10 +
  common/spl/Kconfig                            |  39 ++-
- common/spl/spl_fit.c                          | 108 ++++++-
+ common/spl/spl_fit.c                          | 110 ++++++-
  common/spl/spl_mmc.c                          |  11 +
  common/spl/spl_ubi.c                          |  87 ++++++
  configs/carbon_am62l_emmc_falcon_defconfig    |   6 +
  configs/carbon_am62l_falcon.config            |  34 +++
  configs/carbon_am62l_falcon_defconfig         |  24 ++
- drivers/mtd/ubispl/ubispl.c                   |  70 ++++-
+ drivers/mtd/ubispl/ubispl.c                   |  78 ++++-
  include/spl.h                                 |   3 +-
  include/ubispl.h                              |   8 +
- 19 files changed, 990 insertions(+), 14 deletions(-)
+ 19 files changed, 996 insertions(+), 18 deletions(-)
  create mode 100644 board/summit/common/falcon-common.c
  create mode 100644 board/summit/common/falcon-overlays.c
  create mode 100644 configs/carbon_am62l_emmc_falcon_defconfig
@@ -60,7 +60,7 @@ Upstream-Status: Inappropriate [Summit specific boot flow]
  create mode 100644 configs/carbon_am62l_falcon_defconfig
 
 diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
-index d51aa7ec..436ad7fb 100644
+index d51aa7ec42d..436ad7fb8d5 100644
 --- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 +++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 @@ -77,6 +77,15 @@
@@ -80,7 +80,7 @@ index d51aa7ec..436ad7fb 100644
  };
  
 diff --git a/arch/arm/mach-k3/common.c b/arch/arm/mach-k3/common.c
-index cb67e2f8..481f9cf6 100644
+index cb67e2f8bf4..481f9cf6a55 100644
 --- a/arch/arm/mach-k3/common.c
 +++ b/arch/arm/mach-k3/common.c
 @@ -532,7 +532,8 @@ int k3_falcon_fdt_fixup(void *fdt)
@@ -94,10 +94,10 @@ index cb67e2f8..481f9cf6 100644
  
  		if (ret)
 diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
-index 482e4ec5..d08233ca 100644
+index f4b157cea5e..b6107bb7a9c 100644
 --- a/board/summit/carbon-am62l/Kconfig
 +++ b/board/summit/carbon-am62l/Kconfig
-@@ -74,4 +74,92 @@ config SPL_SUMMIT_LOAD_AUTH_FIT
+@@ -85,4 +85,92 @@ config SPL_SUMMIT_LOAD_AUTH_FIT
  	  encryption extensions, in place. A FIT with no certificate is
  	  loaded as it is.
  
@@ -191,7 +191,7 @@ index 482e4ec5..d08233ca 100644
 +
  endif
 diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
-index defe0b4b..8d677159 100644
+index efa488d212b..ccfba06f22e 100644
 --- a/board/summit/carbon-am62l/Makefile
 +++ b/board/summit/carbon-am62l/Makefile
 @@ -5,6 +5,8 @@
@@ -204,10 +204,10 @@ index defe0b4b..8d677159 100644
  obj-$(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT) += ../common/spl-fit-blob.o
  obj-$(CONFIG_CMD_SUMMIT_AUTH_TI_FIT) += ../common/auth-ti-fit.o
 diff --git a/board/summit/carbon-am62l/carbon-am62l.c b/board/summit/carbon-am62l/carbon-am62l.c
-index f17bb1bb..b9037670 100644
+index f6909b462ed..09b272f550b 100644
 --- a/board/summit/carbon-am62l/carbon-am62l.c
 +++ b/board/summit/carbon-am62l/carbon-am62l.c
-@@ -21,6 +21,9 @@ int board_init(void)
+@@ -17,6 +17,9 @@
  #ifdef CONFIG_SPL_BUILD
  void spl_board_init(void)
  {
@@ -218,7 +218,7 @@ index f17bb1bb..b9037670 100644
  		set_serial_number();
  }
 diff --git a/board/summit/common/common.h b/board/summit/common/common.h
-index c4357bef..7d83d0cb 100644
+index c4357befcbd..7d83d0cb2dd 100644
 --- a/board/summit/common/common.h
 +++ b/board/summit/common/common.h
 @@ -1,8 +1,35 @@
@@ -259,7 +259,7 @@ index c4357bef..7d83d0cb 100644
  #endif /* _BOARD_SUMMIT_COMMON_H */
 diff --git a/board/summit/common/falcon-common.c b/board/summit/common/falcon-common.c
 new file mode 100644
-index 00000000..0597f812
+index 00000000000..0597f812f5c
 --- /dev/null
 +++ b/board/summit/common/falcon-common.c
 @@ -0,0 +1,203 @@
@@ -468,7 +468,7 @@ index 00000000..0597f812
 +}
 diff --git a/board/summit/common/falcon-overlays.c b/board/summit/common/falcon-overlays.c
 new file mode 100644
-index 00000000..49339fba
+index 00000000000..49339fba83f
 --- /dev/null
 +++ b/board/summit/common/falcon-overlays.c
 @@ -0,0 +1,269 @@
@@ -742,7 +742,7 @@ index 00000000..49339fba
 +	return p < end && *p ? p : NULL;
 +}
 diff --git a/boot/Kconfig b/boot/Kconfig
-index 592936bc..7361004f 100644
+index 592936bcf1c..7361004f784 100644
 --- a/boot/Kconfig
 +++ b/boot/Kconfig
 @@ -294,6 +294,16 @@ config SPL_LOAD_FIT_APPLY_OVERLAY
@@ -763,7 +763,7 @@ index 592936bc..7361004f 100644
  	depends on SPL_LOAD_FIT_APPLY_OVERLAY
  	default 0x10000
 diff --git a/common/spl/Kconfig b/common/spl/Kconfig
-index 380ea040..d76a7d79 100644
+index 380ea040360..d76a7d797d3 100644
 --- a/common/spl/Kconfig
 +++ b/common/spl/Kconfig
 @@ -1092,6 +1092,25 @@ config SPL_UBI_LOAD_BY_VOLNAME
@@ -839,7 +839,7 @@ index 380ea040..d76a7d79 100644
  	int "id of kernel args volume"
  	depends on SPL_OS_BOOT_ARGS
 diff --git a/common/spl/spl_fit.c b/common/spl/spl_fit.c
-index 6c326324..f8cf5725 100644
+index 6c326324a31..e112d428769 100644
 --- a/common/spl/spl_fit.c
 +++ b/common/spl/spl_fit.c
 @@ -17,6 +17,8 @@
@@ -991,7 +991,7 @@ index 6c326324..f8cf5725 100644
  				debug("%s: No additional FDT node\n", __func__);
  				ret = 0;
 diff --git a/common/spl/spl_mmc.c b/common/spl/spl_mmc.c
-index d8ce3a84..1e103e04 100644
+index d8ce3a84614..1e103e048e5 100644
 --- a/common/spl/spl_mmc.c
 +++ b/common/spl/spl_mmc.c
 @@ -233,6 +233,15 @@ static int __maybe_unused spl_mmc_fs_load(struct spl_image_info *spl_image,
@@ -1020,7 +1020,7 @@ index d8ce3a84..1e103e04 100644
  		ret = spl_mmc_fs_load_os(spl_image, bootdev,
  					 mmc_get_blk_desc(mmc), partition);
 diff --git a/common/spl/spl_ubi.c b/common/spl/spl_ubi.c
-index e9ee7227..25d9d9e2 100644
+index e9ee7227790..25d9d9e2bca 100644
 --- a/common/spl/spl_ubi.c
 +++ b/common/spl/spl_ubi.c
 @@ -5,13 +5,34 @@
@@ -1164,7 +1164,7 @@ index e9ee7227..25d9d9e2 100644
 +#endif
 diff --git a/configs/carbon_am62l_emmc_falcon_defconfig b/configs/carbon_am62l_emmc_falcon_defconfig
 new file mode 100644
-index 00000000..dcd02d6f
+index 00000000000..007f6ce8f36
 --- /dev/null
 +++ b/configs/carbon_am62l_emmc_falcon_defconfig
 @@ -0,0 +1,6 @@
@@ -1176,7 +1176,7 @@ index 00000000..dcd02d6f
 +# CONFIG_SUPPORT_EMMC_BOOT is not set
 diff --git a/configs/carbon_am62l_falcon.config b/configs/carbon_am62l_falcon.config
 new file mode 100644
-index 00000000..9bb9d412
+index 00000000000..9bb9d412e15
 --- /dev/null
 +++ b/configs/carbon_am62l_falcon.config
 @@ -0,0 +1,34 @@
@@ -1216,7 +1216,7 @@ index 00000000..9bb9d412
 +CONFIG_SYS_NAND_SPL_KERNEL_OFFS=0x0
 diff --git a/configs/carbon_am62l_falcon_defconfig b/configs/carbon_am62l_falcon_defconfig
 new file mode 100644
-index 00000000..8717a88b
+index 00000000000..9f3be1eb1d6
 --- /dev/null
 +++ b/configs/carbon_am62l_falcon_defconfig
 @@ -0,0 +1,24 @@
@@ -1245,7 +1245,7 @@ index 00000000..8717a88b
 +# U-Boot writes alternately: the SPL uses the newer valid one
 +CONFIG_SPL_SUMMIT_FALCON_ENV_NAND=y
 diff --git a/drivers/mtd/ubispl/ubispl.c b/drivers/mtd/ubispl/ubispl.c
-index 0143caa0..7de06de9 100644
+index 0143caa051d..0404bcde874 100644
 --- a/drivers/mtd/ubispl/ubispl.c
 +++ b/drivers/mtd/ubispl/ubispl.c
 @@ -139,7 +139,7 @@ static int vtbl_check(struct ubi_scan_info *ubi,
@@ -1305,7 +1305,7 @@ index 0143caa0..7de06de9 100644
  	for (; pnum < ubi->peb_count; pnum++)
  		ubi_scan_vid_hdr(ubi, ubi->blockinfo + pnum, pnum);
  }
-@@ -942,8 +962,8 @@ static int ubi_load_block(struct ubi_scan_info *ubi, uint8_t *laddr,
+@@ -942,8 +962,8 @@ retry:
  	vh = ubi->blockinfo + pnum;
  
  	if (!test_bit(pnum, ubi->scanned)) {
@@ -1391,7 +1391,7 @@ index 0143caa0..7de06de9 100644
  					break;
  				}
 diff --git a/include/spl.h b/include/spl.h
-index 499ce7d6..e642a6a4 100644
+index 499ce7d6fa4..e642a6a42c9 100644
 --- a/include/spl.h
 +++ b/include/spl.h
 @@ -1202,7 +1202,8 @@ int spl_load_fit_image(struct spl_image_info *spl_image,
@@ -1405,7 +1405,7 @@ index 499ce7d6..e642a6a4 100644
  
  /**
 diff --git a/include/ubispl.h b/include/ubispl.h
-index ecfe0c93..0cca84df 100644
+index ecfe0c93c13..0cca84dfcd6 100644
 --- a/include/ubispl.h
 +++ b/include/ubispl.h
 @@ -83,6 +83,14 @@ struct ubispl_load {

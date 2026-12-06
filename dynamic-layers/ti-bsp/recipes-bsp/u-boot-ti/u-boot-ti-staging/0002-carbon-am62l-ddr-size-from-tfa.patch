@@ -1,4 +1,4 @@
-From b58f49fa40102a22effe89ba64c24f7605b5b5d1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
 Date: Sun, 15 Nov 2026 16:44:38 -0500
 Subject: [PATCH] carbon_am62l: take the DDR size from TF-A
@@ -19,7 +19,7 @@ Upstream-Status: Inappropriate [board specific memory autodetection]
  3 files changed, 64 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm/dts/k3-am62l-carbon-som.dtsi b/arch/arm/dts/k3-am62l-carbon-som.dtsi
-index 785f6e77a56..bf13e13b298 100644
+index 6845a7dca95..eb31a631776 100644
 --- a/arch/arm/dts/k3-am62l-carbon-som.dtsi
 +++ b/arch/arm/dts/k3-am62l-carbon-som.dtsi
 @@ -51,7 +51,7 @@
@@ -32,10 +32,10 @@ index 785f6e77a56..bf13e13b298 100644
  	};
  
 diff --git a/board/summit/carbon-am62l/carbon-am62l.c b/board/summit/carbon-am62l/carbon-am62l.c
-index f25cf08425c..80f00a954f8 100644
+index bfe875e96ed..90c58d0ba0a 100644
 --- a/board/summit/carbon-am62l/carbon-am62l.c
 +++ b/board/summit/carbon-am62l/carbon-am62l.c
-@@ -7,6 +7,8 @@
+@@ -7,9 +7,19 @@
   */
  
  #include <env.h>
@@ -43,10 +43,6 @@ index f25cf08425c..80f00a954f8 100644
 +#include <asm/arch/k3-ddr.h>
  
  #include "../common/common.h"
- 
-@@ -15,6 +17,14 @@ int board_init(void)
- 	return 0;
- }
  
 +#ifdef CONFIG_SPL_BUILD
 +/* Pass the memory size, taken from TF-A, to U-Boot proper and the OS */
@@ -60,7 +56,7 @@ index f25cf08425c..80f00a954f8 100644
  int board_late_init(void)
  {
 diff --git a/board/summit/common/k3-common.c b/board/summit/common/k3-common.c
-index 7c4f2954562..c981c1b4a8b 100644
+index 7c4f2954562..383eb4dc197 100644
 --- a/board/summit/common/k3-common.c
 +++ b/board/summit/common/k3-common.c
 @@ -5,6 +5,7 @@
@@ -150,6 +146,3 @@ index 7c4f2954562..c981c1b4a8b 100644
 +
 +	return 0;
  }
--- 
-2.56.1
-

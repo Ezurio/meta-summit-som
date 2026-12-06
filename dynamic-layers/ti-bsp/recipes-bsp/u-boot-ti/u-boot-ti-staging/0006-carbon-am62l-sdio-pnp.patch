@@ -23,23 +23,26 @@ regulator.
 
 Upstream-Status: Inappropriate [Carbon specific]
 ---
- arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi |    7 
- arch/arm/dts/k3-am62l-carbon-som.dtsi            |    4 
- board/summit/carbon-am62l/Kconfig                |   10 
- board/summit/carbon-am62l/Makefile               |    1 
- board/summit/carbon-am62l/carbon-am62l.c         |    3 
- board/summit/common/common.h                     |    1 
- board/summit/common/sdio-pnp.c                   |  504 ++++++++++++++++++++++
- board/summit/common/sdio-pnp.h                   |   57 ++
- configs/carbon_am62l_defconfig                   |    1 
- drivers/mmc/am654_sdhci.c                        |   24 +
- drivers/mmc/mmc.c                                |   42 ++
- include/configs/carbon-am62l.h                   |    4 
- include/mmc.h                                    |    2 
- 13 files changed, 652 insertions(+), 8 deletions(-)
+ .../dts/k3-am62l-carbon-minimal-u-boot.dtsi   |   7 -
+ arch/arm/dts/k3-am62l-carbon-som.dtsi         |   4 +
+ arch/arm/mach-k3/am62lx/Kconfig               |   1 +
+ board/summit/carbon-am62l/Kconfig             |  10 +
+ board/summit/carbon-am62l/Makefile            |   1 +
+ board/summit/carbon-am62l/carbon-am62l.c      |  12 +
+ board/summit/common/common.h                  |   1 +
+ board/summit/common/sdio-pnp.c                | 495 ++++++++++++++++++
+ board/summit/common/sdio-pnp.h                |  56 ++
+ configs/carbon_am62l_defconfig                |   1 +
+ drivers/mmc/am654_sdhci.c                     |  24 +
+ drivers/mmc/mmc.c                             |  42 +-
+ include/configs/carbon-am62l.h                |   4 +
+ include/mmc.h                                 |   2 +
+ 14 files changed, 652 insertions(+), 8 deletions(-)
+ create mode 100644 board/summit/common/sdio-pnp.c
+ create mode 100644 board/summit/common/sdio-pnp.h
 
 diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
-index 2105d9a..d51aa7e 100644
+index 2105d9a7696..d51aa7ec42d 100644
 --- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 +++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 @@ -87,13 +87,6 @@
@@ -57,7 +60,7 @@ index 2105d9a..d51aa7e 100644
  		bootph-all;
  		gpio-hog;
 diff --git a/arch/arm/dts/k3-am62l-carbon-som.dtsi b/arch/arm/dts/k3-am62l-carbon-som.dtsi
-index eb31a63..ad7171c 100644
+index eb31a631776..4f9c8bd0deb 100644
 --- a/arch/arm/dts/k3-am62l-carbon-som.dtsi
 +++ b/arch/arm/dts/k3-am62l-carbon-som.dtsi
 @@ -206,6 +206,9 @@
@@ -78,8 +81,20 @@ index eb31a63..ad7171c 100644
  	pinctrl-names = "default";
  	pinctrl-0 = <&mmc2_pins_default>;
  
+diff --git a/arch/arm/mach-k3/am62lx/Kconfig b/arch/arm/mach-k3/am62lx/Kconfig
+index 34d09844463..628c9479738 100644
+--- a/arch/arm/mach-k3/am62lx/Kconfig
++++ b/arch/arm/mach-k3/am62lx/Kconfig
+@@ -20,6 +20,7 @@ config TARGET_CARBON_AM62L
+ 	bool "Carbon AM62L OSM SoM"
+ 	select ARM64
+ 	select BINMAN
++	select OF_BOARD_SETUP
+ 	select OF_SYSTEM_SETUP
+ 
+ endchoice
 diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
-index 8b3e14a..363725f 100644
+index 8b3e14a1198..363725f61da 100644
 --- a/board/summit/carbon-am62l/Kconfig
 +++ b/board/summit/carbon-am62l/Kconfig
 @@ -22,4 +22,14 @@ config CMD_SUMMIT_MAC
@@ -98,7 +113,7 @@ index 8b3e14a..363725f 100644
 +
  endif
 diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
-index 15ae3da..a158c50 100644
+index 5e123df2b3a..492dbe4f4bc 100644
 --- a/board/summit/carbon-am62l/Makefile
 +++ b/board/summit/carbon-am62l/Makefile
 @@ -5,6 +5,7 @@
@@ -110,18 +125,34 @@ index 15ae3da..a158c50 100644
  ifndef CONFIG_XPL_BUILD
  obj-$(CONFIG_CMD_SUMMIT_MAC) += ../common/mac-cmd.o
 diff --git a/board/summit/carbon-am62l/carbon-am62l.c b/board/summit/carbon-am62l/carbon-am62l.c
-index f95630f..0fe93b5 100644
+index 23f333f8fde..f6909b462ed 100644
 --- a/board/summit/carbon-am62l/carbon-am62l.c
 +++ b/board/summit/carbon-am62l/carbon-am62l.c
-@@ -11,6 +11,7 @@
+@@ -7,10 +7,12 @@
+  */
+ 
+ #include <env.h>
++#include <fdt_support.h>
+ #include <spl.h>
  #include <asm/arch/k3-ddr.h>
  
  #include "../common/common.h"
 +#include "../common/sdio-pnp.h"
  
- int board_init(void)
- {
-@@ -34,6 +35,8 @@ void spl_perform_board_fixups(struct spl_image_info *spl_image)
+ #ifdef CONFIG_SPL_BUILD
+ void spl_board_init(void)
+@@ -26,9 +28,19 @@ void spl_perform_board_fixups(struct spl_image_info *spl_image)
+ }
+ #endif
+ 
++int ft_board_setup(void *blob, struct bd_info *bd)
++{
++	summit_falcon_expand_bootargs(blob);
++	summit_sdio_ft_setup(blob);
++
++	return 0;
++}
++
  #ifdef CONFIG_BOARD_LATE_INIT
  int board_late_init(void)
  {
@@ -131,7 +162,7 @@ index f95630f..0fe93b5 100644
  	env_set("board_name", "Carbon AM62Lx");
  	env_set("board_rev", "AM62Lx");
 diff --git a/board/summit/common/common.h b/board/summit/common/common.h
-index cc97946..c4357be 100644
+index cc979465d32..c4357befcbd 100644
 --- a/board/summit/common/common.h
 +++ b/board/summit/common/common.h
 @@ -3,5 +3,6 @@
@@ -143,10 +174,10 @@ index cc97946..c4357be 100644
  #endif /* _BOARD_SUMMIT_COMMON_H */
 diff --git a/board/summit/common/sdio-pnp.c b/board/summit/common/sdio-pnp.c
 new file mode 100644
-index 0000000..2b0bd4c
+index 00000000000..99144602e65
 --- /dev/null
 +++ b/board/summit/common/sdio-pnp.c
-@@ -0,0 +1,504 @@
+@@ -0,0 +1,495 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Read the SDIO manufacturer/device ID (CISTPL_MANFID) of an on-board radio.
@@ -642,21 +673,12 @@ index 0000000..2b0bd4c
 +		break;
 +	}
 +}
-+
-+/* Boards that need their own fixups override this and call the above */
-+__weak int ft_board_setup(void *blob, struct bd_info *bd)
-+{
-+	summit_falcon_expand_bootargs(blob);
-+	summit_sdio_ft_setup(blob);
-+
-+	return 0;
-+}
 diff --git a/board/summit/common/sdio-pnp.h b/board/summit/common/sdio-pnp.h
 new file mode 100644
-index 0000000..38cc46a
+index 00000000000..1c3779f96ca
 --- /dev/null
 +++ b/board/summit/common/sdio-pnp.h
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,56 @@
 +/* SPDX-License-Identifier: GPL-2.0+ */
 +#ifndef _BOARD_SUMMIT_SDIO_PNP_H
 +#define _BOARD_SUMMIT_SDIO_PNP_H
@@ -702,8 +724,7 @@ index 0000000..38cc46a
 + *
 + * Uses the result of summit_sdio_detect(), which it runs if it did not run yet.
 + *
-+ * Called from ft_board_setup(). Boards with their own ft_board_setup() must
-+ * call this from it.
++ * Called from the ft_board_setup() of each board.
 + *
 + * Failures are reported and ignored, they must not stop the boot.
 + */
@@ -715,7 +736,7 @@ index 0000000..38cc46a
 +
 +#endif /* _BOARD_SUMMIT_SDIO_PNP_H */
 diff --git a/configs/carbon_am62l_defconfig b/configs/carbon_am62l_defconfig
-index 698da87..f86d390 100644
+index 96d12d97c4d..35171900f4b 100644
 --- a/configs/carbon_am62l_defconfig
 +++ b/configs/carbon_am62l_defconfig
 @@ -16,6 +16,7 @@ CONFIG_DM_GPIO=y
@@ -727,7 +748,7 @@ index 698da87..f86d390 100644
  CONFIG_SPL_SERIAL=y
  CONFIG_SPL_STACK_R_ADDR=0x85000000
 diff --git a/drivers/mmc/am654_sdhci.c b/drivers/mmc/am654_sdhci.c
-index 5af15ab..d88988e 100644
+index 5af15ab0d35..cedb6ae5dd1 100644
 --- a/drivers/mmc/am654_sdhci.c
 +++ b/drivers/mmc/am654_sdhci.c
 @@ -440,9 +440,33 @@ static int am654_sdhci_deferred_probe(struct sdhci_host *host)
@@ -765,7 +786,7 @@ index 5af15ab..d88988e 100644
  
  	return ret;
 diff --git a/drivers/mmc/mmc.c b/drivers/mmc/mmc.c
-index bf82c51..8a6adab 100644
+index bf82c515600..8a6adabd527 100644
 --- a/drivers/mmc/mmc.c
 +++ b/drivers/mmc/mmc.c
 @@ -2893,10 +2893,13 @@ static int mmc_power_on(struct mmc *mmc)
@@ -828,7 +849,7 @@ index bf82c51..8a6adab 100644
  {
  	bool uhs_en = supports_uhs(mmc->cfg->host_caps);
 diff --git a/include/configs/carbon-am62l.h b/include/configs/carbon-am62l.h
-index fbad49a..fa0b48a 100644
+index fbad49a3629..fa0b48a1a62 100644
 --- a/include/configs/carbon-am62l.h
 +++ b/include/configs/carbon-am62l.h
 @@ -30,4 +30,8 @@
@@ -841,7 +862,7 @@ index fbad49a..fa0b48a 100644
 +
  #endif /* __CONFIG_CARBON_AM62L_H */
 diff --git a/include/mmc.h b/include/mmc.h
-index 51d3f2f..711d97b 100644
+index 51d3f2f8dd5..711d97b3f54 100644
 --- a/include/mmc.h
 +++ b/include/mmc.h
 @@ -961,6 +961,8 @@ int mmc_set_bkops_enable(struct mmc *mmc, bool autobkops, bool enable);
