@@ -35,7 +35,6 @@
 
 		gpios = <&exp0 14 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
-		startup-delay-us = <20000>;
 	};
 
 	display_dsi_a: display-dsi-a {

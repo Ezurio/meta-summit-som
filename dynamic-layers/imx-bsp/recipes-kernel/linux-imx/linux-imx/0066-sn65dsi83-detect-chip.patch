@@ -1,0 +1,61 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Subject: [PATCH] drm/bridge: ti-sn65dsi83: stop retrying when the bridge is not present
+
+When the SN65DSI83/84 is not populated, every I2C access fails with
+-EREMOTEIO. Because no IRQ is configured, the polling monitor started in
+atomic_enable() sees the failed IRQ_STAT read as "bridge does not answer"
+and resets the pipe every second, forever.
+
+If the PLL status read fails with an I2C error (as opposed to a lock
+timeout), mark the bridge as absent, skip starting the monitor, and fail
+subsequent atomic checks with -ENODEV.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Pending
+---
+diff --git a/drivers/gpu/drm/bridge/ti-sn65dsi83.c b/drivers/gpu/drm/bridge/ti-sn65dsi83.c
+--- a/drivers/gpu/drm/bridge/ti-sn65dsi83.c
++++ b/drivers/gpu/drm/bridge/ti-sn65dsi83.c
+@@ -162,6 +162,7 @@
+ 	int				lvds_vod_swing_conf[2];
+ 	int				lvds_term_conf[2];
+ 	int				irq;
++	bool				absent;
+ 	struct delayed_work		monitor_work;
+ 	struct work_struct		reset_work;
+ };
+@@ -640,6 +641,12 @@
+ 	ret = regmap_read_poll_timeout(ctx->regmap, REG_RC_LVDS_PLL, pval,
+ 				       pval & REG_RC_LVDS_PLL_PLL_EN_STAT,
+ 				       1000, 20000);
++	if (ret && ret != -ETIMEDOUT) {
++		/* I2C error: the bridge is not there, do not start the monitor */
++		dev_err(ctx->dev, "bridge not responding: %d\n", ret);
++		ctx->absent = true;
++		return;
++	}
+ 	if (ret)
+ 		dev_warn(ctx->dev, "failed to lock PLL: %d\n", ret);
+ 
+@@ -734,9 +741,20 @@
+ 	return input_fmts;
+ }
+ 
++static int sn65dsi83_atomic_check(struct drm_bridge *bridge,
++				  struct drm_bridge_state *bridge_state,
++				  struct drm_crtc_state *crtc_state,
++				  struct drm_connector_state *conn_state)
++{
++	struct sn65dsi83 *ctx = bridge_to_sn65dsi83(bridge);
++
++	return ctx->absent ? -ENODEV : 0;
++}
++
+ static const struct drm_bridge_funcs sn65dsi83_funcs = {
+ 	.attach			= sn65dsi83_attach,
+ 	.detach			= sn65dsi83_detach,
++	.atomic_check		= sn65dsi83_atomic_check,
+ 	.atomic_enable		= sn65dsi83_atomic_enable,
+ 	.atomic_pre_enable	= sn65dsi83_atomic_pre_enable,
+ 	.atomic_disable		= sn65dsi83_atomic_disable,

@@ -33,6 +33,7 @@ SRC_URI:append:summitsom = " \
     file://0063-phy-freescale-imx8mq-usb-set-vbus-depending-on-mode.patch \
     file://0064-media-imx-isi-cap-add-pivariety-workaround.patch \
     file://0065-media-imx-isi-cap-fix-subdev-stream-default-value.patch \
+    file://0066-sn65dsi83-detect-chip.patch \
     file://0068-pinctrl-mcp23s08-add-wakeup-support.patch \
     file://0069-fs_crypt-dm_crypt-Restored-use-of-crypto-engines.patch \
     file://0070-imx93-clk-fracn-gppll-add-504mhz-rate.patch \

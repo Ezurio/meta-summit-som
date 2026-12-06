@@ -40,7 +40,6 @@
 		pinctrl-0 = <&main_dsi_a_power_default>;
 		gpios = <&main_gpio0 28 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
-		startup-delay-us = <20000>;
 	};
 
 	display_dsi_a: display-dsi-a {

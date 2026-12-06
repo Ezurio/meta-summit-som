@@ -32,7 +32,6 @@
 		vin-supply = <&reg_3v3>;
 		gpio = <&exp0 28 GPIO_ACTIVE_HIGH>; /* DSI_A_VDD_EN / GPIO_C_4 */
 		enable-active-high;
-		startup-delay-us = <30000>;
 	};
 
 	display_dsi_a: display-dsi-a {
