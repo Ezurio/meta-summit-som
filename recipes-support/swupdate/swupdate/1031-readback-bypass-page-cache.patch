@@ -1,0 +1,30 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Subject: [PATCH] readback: verify data from the device, not the page cache
+
+The readback handler hashes the device through the page cache, so it can
+verify data that has not been written yet, or pages that were cached
+when the device was written. Flush the device and drop its cached pages
+before reading it back.
+
+Upstream-Status: Pending
+
+--- a/handlers/readback_handler.c	2026-12-04 09:50:34.548884551 -0500
++++ b/handlers/readback_handler.c	2026-12-04 09:50:37.207983454 -0500
+@@ -75,6 +75,17 @@
+ 		return -ENODEV;
+ 	}
+ 
++	/*
++	 * Write back pending data and drop the cached pages, so that the hash
++	 * is computed from what is on the device and not from the page cache.
++	 */
++	if (fsync(fdin) < 0) {
++		ERROR("Failed to flush %s: %s", img->device, strerror(errno));
++		close(fdin);
++		return -EIO;
++	}
++	posix_fadvise(fdin, 0, 0, POSIX_FADV_DONTNEED);
++
+ 	/* Get the real size of the partition, if size is not set. */
+ 	if (size == 0) {
+ 		if (ioctl(fdin, BLKGETSIZE64, &size) < 0) {

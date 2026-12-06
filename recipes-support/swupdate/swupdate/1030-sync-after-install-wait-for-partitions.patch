@@ -1,0 +1,86 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Subject: [PATCH] flush after images and postinstall, wait for partitions after diskpart
+
+Raw images are written through the page cache and nothing flushes them
+before the postinstall scripts and the bootloader switch, so back to back
+updates start with a write backlog on the eMMC. Call sync() once after
+all images are written, before the postinstall scripts, and once more
+after the postinstall scripts and handlers (e.g. copy), before the
+bootloader is switched.
+
+diskpart always rereads the partition table and then slept for a fixed
+2 seconds before the partitions are formatted. With the kernel and udev
+re-adding the partitions this is not always enough and mkfs fails with
+"/dev/mmcblk0p1 cannot be opened: No such file or directory". Wait for
+the partition nodes to exist instead.
+
+Upstream-Status: Pending
+
+--- a/core/installer.c	2026-12-04 09:21:58.316539842 -0500
++++ b/core/installer.c	2026-12-04 09:22:00.381615768 -0500
+@@ -475,12 +475,21 @@
+ 		return ret;
+ 	}
+ 
++	/*
++	 * Raw images are written through the page cache: flush them once,
++	 * after all images are written and before the postinstall scripts.
++	 */
++	sync();
++
+ 	ret = run_prepost_scripts(&sw->scripts, POSTINSTALL);
+ 	if (ret) {
+ 		ERROR("execute postinstall scripts failed");
+ 		return ret;
+ 	}
+ 
++	/* Flush what the postinstall scripts and handlers have written */
++	sync();
++
+ 	char* script = alloca(strlen(TMPDIR)+strlen(BOOT_SCRIPT_SUFFIX)+1);
+ 	sprintf(script, "%s%s", TMPDIR, BOOT_SCRIPT_SUFFIX);
+ 
+--- a/handlers/diskpart_handler.c	2026-12-04 09:21:58.319539952 -0500
++++ b/handlers/diskpart_handler.c	2026-12-04 09:21:58.324611789 -0500
+@@ -1165,6 +1165,32 @@
+ 	return ret;
+ }
+ 
++/*
++ * After the table is written the kernel, and udev, remove and add the
++ * partitions again. Wait until the nodes are back instead of sleeping
++ * for a fixed time.
++ */
++static void diskpart_wait_partitions(struct hnd_priv *priv, struct img_type *img)
++{
++	struct partition_data *part;
++	char *path = realpath(img->device, NULL);
++	int i;
++
++	if (!path)
++		path = strdup(img->device);
++
++	LIST_FOREACH(part, &priv->listparts, next) {
++		char *device = fdisk_partname(path, part->partno + 1);
++
++		for (i = 0; device && i < 300 && access(device, F_OK); i++)
++			usleep(100000);
++		if (device && access(device, F_OK))
++			WARN("Partition %s did not appear", device);
++		free(device);
++	}
++	free(path);
++}
++
+ static int format_parts(struct hnd_priv priv, struct img_type *img, struct create_table *createtable)
+ {
+ 	int ret = 0;
+@@ -1479,7 +1505,7 @@
+ 	if (cxt)
+ 		diskpart_unref_context(cxt);
+ 
+-	sleep(2);
++	diskpart_wait_partitions(&priv, img);
+ 
+ #ifdef CONFIG_DISKPART_FORMAT
+ 	/* Create filesystems */

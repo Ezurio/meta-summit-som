@@ -22,6 +22,8 @@ SRC_URI:append:summitsom = "\
         file://1026-fix-progress-cr-when-redirected.patch \
         file://1027-syslog-detach-console.patch;patchdir=.. \
         file://1028-register-syslog-notifier-early.patch \
+        file://1030-sync-after-install-wait-for-partitions.patch \
+        file://1031-readback-bypass-page-cache.patch \
         ${@bb.utils.contains('DISTRO_FEATURES', 'systemd', ' file://systemd.cfg', '', d)} \
         ${@bb.utils.contains('MACHINE_FEATURES', 'nand', ' file://flash.cfg', ' file://emmc.cfg', d)} \
         "
