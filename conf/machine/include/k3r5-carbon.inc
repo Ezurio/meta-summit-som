@@ -28,7 +28,8 @@ require conf/machine/include/summit-signing-keys.inc
 # Must match the A53 machine: binman signs tiboot3.bin with ${SIG_KEY_PATH}/smpk.key.
 SIG_SUPPORT_PATH ?= "${SUMMIT_SOM_KEYS_DIR}/carbon"
 SIG_KEY_PATH_LOCAL = "${SIG_SUPPORT_PATH}"
-CLOUD_HSM_REQUIRED_ROLES = "KEY FIT UPDATE"
+CLOUD_HSM_REQUIRED_ROLES = "KEY FIT UPDATE DERIVE"
+SUMMIT_DERIVED_KEYS = "${SUMMIT_TI_DERIVED_KEYS}"
 
 UBOOT_SIGN_ENABLE = "0"
 UBOOT_SIGN_KEYNAME = "dev"

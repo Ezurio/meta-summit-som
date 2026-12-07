@@ -17,4 +17,17 @@ python () {
 
 do_compile:prepend() {
     summit_key_provider_setup_env
+    if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
+        dek_dir="${B}/summit-hab4-dek"
+        install -d -m 0700 "$dek_dir"
+        [ -f "${SIG_KEY_PATH}/dek.bin" ] || \
+            bbfatal "No derived DEK found in SIG_KEY_PATH (${SIG_KEY_PATH})"
+        [ -f "${SIG_SUPPORT_PATH}/dek_blob.bin" ] || \
+            bbfatal "No HAB DEK blob found in SIG_SUPPORT_PATH (${SIG_SUPPORT_PATH})"
+        install -m 0600 "${SIG_KEY_PATH}/dek.bin" "$dek_dir/dek.bin" || \
+            bbfatal "Could not stage derived DEK for HAB signing"
+        install -m 0600 "${SIG_SUPPORT_PATH}/dek_blob.bin" "$dek_dir/dek_blob.bin" || \
+            bbfatal "Could not stage HAB DEK blob for signing"
+        export SPSDK_HAB_DEK_DIR="$dek_dir"
+    fi
 }

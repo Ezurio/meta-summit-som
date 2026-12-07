@@ -73,17 +73,25 @@ do_sign_boot_image_key_provider() {
         -e "/srk_array/,/^[^ #]/{s#- \([^/][^ ]*\.\(pem\|pub\)\)#- ${SIG_SUPPORT_PATH}/crts/\1#}" \
         "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml" > "${AHAB_SIGN_YAML}"
 
-    _ahab_boot_encrypt "${AHAB_SIGN_YAML}"
-
     bbnote "AHAB signing flash.bin for ${SPSDK_FAMILY} via SPSDK PKCS#11 provider"
 
     # Sign all OEM AHAB containers in flash.bin
-    CRYPTOGRAPHY_OPENSSL_NO_LEGACY=1 \
-    nxpimage ahab sign \
-        -c "${AHAB_SIGN_YAML}" \
-        -b "${B}/flash.bin" \
-        -o "${B}/signed-flash.bin" \
-        --force
+    if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
+        CRYPTOGRAPHY_OPENSSL_NO_LEGACY=1 spsdk_ahab_sign.py \
+            --config "${AHAB_SIGN_YAML}" \
+            --support-dir "${SIG_SUPPORT_PATH}" \
+            --dek "${SIG_KEY_PATH}/dek.bin" \
+            --binary "${B}/flash.bin" \
+            --output "${B}/signed-flash.bin"
+    else
+        _ahab_boot_encrypt "${AHAB_SIGN_YAML}"
+        CRYPTOGRAPHY_OPENSSL_NO_LEGACY=1 \
+        nxpimage ahab sign \
+            -c "${AHAB_SIGN_YAML}" \
+            -b "${B}/flash.bin" \
+            -o "${B}/signed-flash.bin" \
+            --force
+    fi
 
     if [ ! -e "${B}/signed-flash.bin" ]; then
         bbfatal "AHAB signing failed -- signed-flash.bin was not produced"

@@ -15,6 +15,10 @@ python () {
     d.setVar('PACKAGE_ARCH', d.getVar('MACHINE_ARCH'))
     if not d.getVar('CLOUD_HSM_BACKEND'):
         raise bb.parse.SkipRecipe('no Cloud HSM backend is selected')
+    derived_keys = d.getVar('SUMMIT_DERIVED_KEYS')
+    if derived_keys is None or (derived_keys and not derived_keys.split()):
+        bb.fatal('summit-signing-keys-native: machine %s must set SUMMIT_DERIVED_KEYS; an empty list is allowed'
+                 % d.getVar('MACHINE'))
     d.setVarFlag('do_install', 'network', '1')
 }
 
@@ -24,6 +28,7 @@ python () {
 SSTATE_SKIP_CREATION = "1"
 
 SRC_URI = "file://pkcs11_hmac.py"
+S = "${UNPACKDIR}"
 SUMMIT_PKCS11_HMAC = "${UNPACKDIR}/pkcs11_hmac.py"
 
 DEPENDS = "${SUMMIT_KEY_PROVIDER_TOOL_DEPENDS} openssl-native python3-pkcs11-native"
@@ -69,8 +74,21 @@ do_install() {
         "${@summit_key_provider_token_label(d.getVar('HSM_UPDATE_KEY_ID'))}" \
         "$keydir/update_signing.key" update
 
-    summit_key_provider_derive_smek "$keydir/smek.key"
-    summit_key_provider_derive_dek "$keydir/dek.bin"
+    # Each entry is <context name>:<bytes>:<file in SIG_KEY_PATH>
+    for entry in ${SUMMIT_DERIVED_KEYS}; do
+        name="${entry%%:*}"
+        rest="${entry#*:}"
+        bytes="${rest%%:*}"
+        file="${rest#*:}"
+        case "$name:$bytes:$file" in
+        "$entry") ;;
+        *) bbfatal "Bad SUMMIT_DERIVED_KEYS entry '$entry'; expected name:bytes:file" ;;
+        esac
+        [ -n "$name" ] && [ -n "$bytes" ] && [ -n "$file" ] || \
+            bbfatal "Bad SUMMIT_DERIVED_KEYS entry '$entry'; expected name:bytes:file"
+        summit_key_provider_derive_key \
+            "summit-key-provider/v1/$name" "$bytes" "$keydir/$file"
+    done
 }
 
 FILES:${PN} += "${datadir}/summit-signing-keys"

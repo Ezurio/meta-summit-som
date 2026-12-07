@@ -9,7 +9,7 @@ hab   i.MX8M. The IVT and CSF go after the FIT, padded to 0x1000, in a room of
 ahab  i.MX9. The FIT is the only image of a signed container, so the ELE can
       also decrypt it. The container is loaded to --address. The FIT is
       encrypted with --encrypt, with the encryption blob of the container
-      in the config.
+      in the config. --dek overrides its plaintext key with a derived DEK.
 
 For hab the file is signed as given, the IVT and CSF go after its end. For
 ahab the whole file, with any external data, is the image of the container.
@@ -254,12 +254,13 @@ def sign_ahab(args: argparse.Namespace) -> None:
         raise SystemExit(f"error: --encrypt needs the encryption blob of the container in {args.config}")
     if not args.encrypt:
         container.pop("blob", None)
-    # The config is not where its key files are, any more than the one of the exported container
-    blob = container.get("blob", {})
-    for name in ("dek_key", "dek_keyblob"):
-        key = Path(args.config).parent / str(blob.get(name, ""))
-        if name in blob and key.is_file():
-            blob[name] = str(key.resolve())
+    if not args.dek:
+        # Resolve local key paths before copying the config into the temporary directory.
+        blob = container.get("blob", {})
+        for name in ("dek_key", "dek_keyblob"):
+            key = Path(args.config).parent / str(blob.get(name, ""))
+            if name in blob and key.is_file():
+                blob[name] = str(key.resolve())
     # signer_#2 is the post-quantum (ML-DSA) signature of a V2 container. SPSDK
     # ignores it on the families without one, and so do we, so that one config can
     # serve them all.
@@ -281,6 +282,10 @@ def sign_ahab(args: argparse.Namespace) -> None:
     load = args.address + args.image_offset
 
     with tempfile.TemporaryDirectory() as tmp:
+        if args.dek:
+            from spsdk_ahab_sign import use_derived_dek
+
+            use_derived_dek(container, args.dek, Path(args.config).parent, Path(tmp))
         fit = Path(tmp, "fit.bin")
         fit.write_bytes(data)
         container["images"] = [
@@ -361,6 +366,7 @@ def parse_args() -> argparse.Namespace:
         help="where the FIT is in the container, after its header and signature. The environment of U-Boot adds the default",
     )
     ahab.add_argument("--config", required=True, help="spsdk_ahab.yaml of the keys")
+    ahab.add_argument("--dek", type=Path, help="derived DEK file for --encrypt")
     ahab.add_argument("--family", help="SPSDK family, replaces the one of --config")
     ahab.add_argument("--signer", help="SPSDK signature provider string")
     ahab.add_argument("--signer2", help="SPSDK signature provider string of signer_#2")
@@ -372,6 +378,8 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.mode == "ahab" and not (args.signer or args.key_dir):
         parser.error("ahab needs --signer or --key-dir")
+    if args.mode == "ahab" and args.dek and not args.encrypt:
+        parser.error("ahab --dek needs --encrypt")
     if args.mode == "hab" and args.encrypt and not args.dek_dir:
         parser.error("hab --encrypt needs --dek-dir")
     return args

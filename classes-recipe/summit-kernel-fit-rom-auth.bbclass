@@ -46,7 +46,7 @@ python () {
 }
 
 # A new key or certificate signs again
-SUMMIT_KERNEL_ROM_AUTH_INPUTS:hab4 = "${SPSDK_HAB_SRK_TABLE}:True ${SPSDK_HAB_CSF_CERT}:True ${SPSDK_HAB_IMG_CERT}:True ${@'${SIG_SUPPORT_PATH}/dek.bin:True ${SIG_SUPPORT_PATH}/dek_blob.bin:True' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
+SUMMIT_KERNEL_ROM_AUTH_INPUTS:hab4 = "${SPSDK_HAB_SRK_TABLE}:True ${SPSDK_HAB_CSF_CERT}:True ${SPSDK_HAB_IMG_CERT}:True ${@d.getVar('SIG_SUPPORT_PATH') + '/dek.bin:True ' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' and not d.getVar('CLOUD_HSM_BACKEND') else ''}${@d.getVar('SIG_SUPPORT_PATH') + '/dek_blob.bin:True' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
 SUMMIT_KERNEL_ROM_AUTH_INPUTS:ahab = "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml:True"
 do_sign_kernel_fit[file-checksums] = "${@d.getVar('SUMMIT_KERNEL_ROM_AUTH_INPUTS') if d.getVar('SECURE_BOOT') == '1' else ''}"
 
@@ -88,7 +88,20 @@ do_sign_kernel_fit:hab4() {
 
     ENCRYPT_OPT=""
     if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
-        ENCRYPT_OPT="--encrypt --dek-dir ${SIG_SUPPORT_PATH}"
+        DEK_DIR="${SIG_SUPPORT_PATH}"
+        if [ -n "${CLOUD_HSM_BACKEND}" ]; then
+            DEK_DIR="${B}/summit-hab4-dek"
+            install -d -m 0700 "$DEK_DIR"
+            [ -f "${SIG_KEY_PATH}/dek.bin" ] || \
+                bbfatal "No derived DEK found in SIG_KEY_PATH (${SIG_KEY_PATH})"
+            [ -f "${SIG_SUPPORT_PATH}/dek_blob.bin" ] || \
+                bbfatal "No HAB DEK blob found in SIG_SUPPORT_PATH (${SIG_SUPPORT_PATH})"
+            install -m 0600 "${SIG_KEY_PATH}/dek.bin" "$DEK_DIR/dek.bin" || \
+                bbfatal "Could not stage derived DEK for HAB signing"
+            install -m 0600 "${SIG_SUPPORT_PATH}/dek_blob.bin" "$DEK_DIR/dek_blob.bin" || \
+                bbfatal "Could not stage HAB DEK blob for signing"
+        fi
+        ENCRYPT_OPT="--encrypt --dek-dir ${DEK_DIR}"
     fi
     # shellcheck disable=SC2086 # the paths have no spaces
     spsdk-kernel-fit-sign.py hab \
@@ -114,18 +127,21 @@ do_sign_kernel_fit:ahab() {
     else
         ${SUMMIT_KERNEL_ROM_AUTH_SETUP_ENV}
 
-        if [ -n "${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER}" ]; then
-            SIGNER_OPT="--signer ${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER}"
-        else
-            SIGNER_OPT="--key-dir ${SIG_KEY_PATH}"
+        signer_option=--signer
+        signer="${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER}"
+        if [ -z "$signer" ]; then
+            signer_option=--key-dir
+            signer="${SIG_KEY_PATH}"
         fi
-        if [ -n "${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}" ]; then
-            SIGNER_OPT="$SIGNER_OPT --signer2 ${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}"
-        fi
+        signer2="${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}"
+        encrypt=""
+        dek=""
         if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
-            SIGNER_OPT="$SIGNER_OPT --encrypt"
+            encrypt=1
+            if [ -n "${CLOUD_HSM_BACKEND}" ]; then
+                dek="${SIG_KEY_PATH}/dek.bin"
+            fi
         fi
-        # shellcheck disable=SC2086 # the signer strings have no spaces
         spsdk-kernel-fit-sign.py ahab \
             --input "${B}/fitImage" \
             --output "${B}/fitImage.signed" \
@@ -133,7 +149,10 @@ do_sign_kernel_fit:ahab() {
             --config "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml" \
             --family "${SPSDK_FAMILY}" \
             --cert-dir "${SIG_SUPPORT_PATH}/crts" \
-            $SIGNER_OPT
+            "$signer_option" "$signer" \
+            ${signer2:+--signer2 "$signer2"} \
+            ${encrypt:+--encrypt} \
+            ${dek:+--dek "$dek"}
     fi
 
     # The container is loaded below the kernel load address, and the kernel is

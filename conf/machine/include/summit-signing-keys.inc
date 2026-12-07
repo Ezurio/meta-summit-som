@@ -16,11 +16,23 @@ SIG_KEY_PATH ??= "${SIG_KEY_PATH_LOCAL}"
 SUMMIT_KERNEL_ROM_AUTH ?= "1"
 
 # "1" encrypts the boot images, whatever the boot method: the kernel FIT of
-# SUMMIT_KERNEL_ROM_AUTH and the containers of U-Boot. It needs the encryption key
-# material in SIG_SUPPORT_PATH: dek.bin and dek_blob.bin for HAB, the blob in
-# spsdk_ahab.yaml for AHAB, smek.key in SIG_KEY_PATH for TI K3
+# SUMMIT_KERNEL_ROM_AUTH and the containers of U-Boot. HAB needs dek.bin and
+# dek_blob.bin in SIG_SUPPORT_PATH. AHAB needs the blob section of spsdk_ahab.yaml.
+# With a Cloud HSM, both use the derived dek.bin in SIG_KEY_PATH instead of a
+# local DEK. Supply a blob wrapping that same key; the build does not wrap it.
+# For AHAB, set blob.dek_keyblob to the wrapped key and match blob.dek_key_size
+# to SUMMIT_DEK_BITS. The Cloud HSM path ignores blob.dek_key.
+# TI K3 uses smek.key in SIG_KEY_PATH, also needed to encrypt provisioning data.
 SUMMIT_BOOT_ENCRYPT ?= "0"
 
 # Length of the DEK that a Cloud HSM derives: 128, 192 or 256. It must be the
 # length that the DEK blob in SIG_SUPPORT_PATH was made for.
 SUMMIT_DEK_BITS ?= "256"
+
+# Symmetric keys that summit-signing-keys-native derives from the Cloud HSM HMAC
+# key into SIG_KEY_PATH, as <context name>:<bytes>:<file>. Each machine include
+# sets SUMMIT_DERIVED_KEYS to the list of its platform: native recipes do not
+# see the machine overrides, so it cannot be selected with them.
+SUMMIT_TI_DERIVED_KEYS = "smek:32:smek.key bmek:32:bmek.key"
+SUMMIT_IMX_DERIVED_KEYS = "${@'dek:%d:dek.bin' % (int(d.getVar('SUMMIT_DEK_BITS')) // 8) if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
+SUMMIT_IMX_DERIVE_ROLE = "${@'DERIVE' if d.getVar('SUMMIT_IMX_DERIVED_KEYS') else ''}"

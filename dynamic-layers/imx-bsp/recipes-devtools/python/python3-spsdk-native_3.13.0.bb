@@ -9,6 +9,7 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=863e3c0c79e2589ac9d16c3918e115d1"
 SRC_URI[sha256sum] = "fd31fc92cbd9b186d5c6f3c8a66513a2485bf6da08feabfb26f629841586f58a"
 SRC_URI += " \
     file://0002-ignore-import-errors.patch \
+    file://spsdk_ahab_sign.py \
     file://spsdk_hab4_sign.py \
     file://spsdk_kernel_fit_sign.py \
 "
@@ -55,6 +56,8 @@ DEPENDS += "\
     "
 
 do_install:append() {
+    install -Dm 0755 "${UNPACKDIR}/spsdk_ahab_sign.py" \
+        "${D}${bindir}/spsdk_ahab_sign.py"
     install -Dm 0755 "${UNPACKDIR}/spsdk_hab4_sign.py" \
         "${D}${bindir}/spsdk-hab4-sign.py"
     install -Dm 0755 "${UNPACKDIR}/spsdk_kernel_fit_sign.py" \

@@ -1,5 +1,6 @@
 # TI provisioning-data signing via a Cloud-HSM key provider. The SMPK in
-# SIG_KEY_PATH is a PKCS#11 wrapper; SMEK and prov_data stay in SIG_SUPPORT_PATH.
+# The SMPK wrapper and derived SMEK are in SIG_KEY_PATH; provisioning data
+# stays in SIG_SUPPORT_PATH.
 
 inherit summit-key-provider
 
