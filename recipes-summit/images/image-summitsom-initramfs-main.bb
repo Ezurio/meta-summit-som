@@ -16,6 +16,9 @@ DEPENDS += "summit-image-tools"
 # No rootfs/dm-verity on this initramfs image, so there's no boot script to embed.
 FIT_UBOOT_ENV = ""
 
+# Same for the kernel command line that the falcon machines read from the verity image
+FIT_DTB_BOOTARGS_FILE = ""
+
 ARCHIVE_NAME ?= "${INITRAMFS_IMAGE}-${MACHINE}-summit${IMAGE_VERSION_SUFFIX}"
 ARCHIVE_DIR_NAME ?= "${INITRAMFS_IMAGE}"
 ARCHIVE_PATH = "${DEPLOY_DIR_IMAGE}/${ARCHIVE_DIR_NAME}"

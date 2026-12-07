@@ -83,7 +83,7 @@ In addition to the standard Yocto Project system requirements, the [`repo`](http
 
     For example, the command line image would have a `.swu` file name like:
     ```
-    image-summitsom-cmd-imx8mp-summitsom-20220324205149.swu
+    image-summitsom-generic-imx8mp-summitsom-20220324205149.swu
     ```
 
 6. There are a number of ways to flash the onboard eMMC of the SOM:
@@ -114,7 +114,7 @@ In addition to the standard Yocto Project system requirements, the [`repo`](http
 
         Copy the `.swu` file onto a premade DVK SD card:
         ```
-        sudo cp image-summitsom-cmd-imx8mp-summitsom-20220324205149.swu /media/$USER/rootfs_data/upper/home/root/ && sync
+        sudo cp image-generic-imx8mp-summitsom-20220324205149.swu /media/$USER/rootfs_data/upper/home/root/ && sync
         ```
         Boot the Summit SOM DVK from the SD card and use the `fw_update` script (built around `swupdate`) to flash the image to both a/b sides:
         ```
