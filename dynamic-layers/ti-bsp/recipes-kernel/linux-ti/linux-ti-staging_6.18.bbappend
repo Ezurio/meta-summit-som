@@ -44,6 +44,16 @@ SRC_URI:append:summitsom-initramfs = " \
     file://kernel-initramfs.cfg \
     "
 
+SRC_URI:append:summitsom = " \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'screen', '', 'file://carbon-noscreen.cfg', d)} \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'camera', '', 'file://carbon-nocamera.cfg', d)} \
+    "
+
+KERNEL_CONFIG_FRAGMENTS:append:summitsom = " \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'screen', '', '${UNPACKDIR}/carbon-noscreen.cfg', d)} \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'camera', '', '${UNPACKDIR}/carbon-nocamera.cfg', d)} \
+    "
+
 KERNEL_CONFIG_FRAGMENTS:append:summitsom-initramfs = " \
     ${UNPACKDIR}/kernel-initramfs.cfg \
     "

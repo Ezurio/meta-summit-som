@@ -17,6 +17,9 @@ include ${@bb.utils.contains('BBFILE_COLLECTIONS', 'summit-radio', 'conf/machine
 
 MACHINE_FEATURES = "pci usbgadget usbhost alsa rtc optee screen touchscreen wifi bluetooth camera"
 
+# Without a screen the GPU is not used, do not build the Vivante driver into the kernel
+MACHINE_USES_VIVANTE_KERNEL_DRIVER_MODULE = "${@bb.utils.contains('MACHINE_FEATURES', 'screen', '0', '1', d)}"
+
 SOC_DEFAULT_IMAGE_FSTYPES = ""
 
 IMAGE_BOOT_FILES = "uboot.env"

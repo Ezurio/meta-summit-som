@@ -1,0 +1,78 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Subject: [PATCH] security: keys: make the securekey descriptor functions static
+
+The functions of securekey_desc.c are only used in that file, but they are
+defined without a prototype. That fails the build with -Wmissing-prototypes
+and CONFIG_WERROR. Make them static.
+
+Upstream-Status: Inappropriate [NXP downstream code]
+---
+ security/keys/securekey_desc.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+--- a/security/keys/securekey_desc.c
++++ b/security/keys/securekey_desc.c
+@@ -11,6 +11,7 @@
+ u8 key_modifier[] = "SECURE_KEY";
+ u32 key_modifier_len = 10;
+ 
++static
+ void caam_sk_rng_desc(struct sk_req *skreq, struct sk_desc *skdesc)
+ {
+ 	struct sk_fetch_rnd_data *fetch_rnd_data = NULL;
+@@ -32,6 +33,7 @@
+ 	append_ptr(desc, rnd_desc->rnd_data);
+ }
+ 
++static
+ void caam_sk_redblob_encap_desc(struct sk_req *skreq, struct sk_desc *skdesc)
+ {
+ 	struct redblob_encap_desc *red_blob_desc =
+@@ -63,6 +65,7 @@
+  * param[in] skreq Pointer to secure key request structure
+  * param[in] skdesc Pointer to secure key descriptor structure
+  */
++static
+ void caam_sk_redblob_decap_desc(struct sk_req *skreq, struct sk_desc *skdesc)
+ {
+ 	struct redblob_decap_desc *red_blob_desc =
+@@ -97,6 +100,7 @@
+  * param[in] skdesc Pointer to secure key descriptor structure
+  * return 0 on success, error value otherwise.
+  */
++static
+ int caam_sk_get_random_map(struct device *dev, struct sk_req *req,
+ 			   struct sk_desc *skdesc)
+ {
+@@ -127,6 +131,7 @@
+  * param[in] skdesc Pointer to secure key descriptor structure
+  * return 0 on success, error value otherwise.
+  */
++static
+ int caam_sk_redblob_encap_map(struct device *dev, struct sk_req *req,
+ 			      struct sk_desc *skdesc)
+ {
+@@ -168,6 +173,7 @@
+  * param[in] skdesc Pointer to secure key descriptor structure
+  * return 0 on success, error value otherwise.
+  */
++static
+ int caam_sk_redblob_decap_map(struct device *dev, struct sk_req *req,
+ 			      struct sk_desc *skdesc)
+ {
+@@ -207,6 +213,7 @@
+  * @param[in] skdesc Pointer to secure key descriptor structure
+  * @param[in] req Pointer to secure key request structure
+  */
++static
+ void securekey_unmap(struct device *dev,
+ 		     struct sk_desc *skdesc, struct sk_req *req)
+ {
+@@ -277,6 +284,7 @@
+  *  param[in] req Pointer to secure key request structure
+  *  return 0 on success, error value otherwise.
+  */
++static
+ int caam_securekey_desc_init(struct device *dev, struct sk_req *req)
+ {
+ 	struct sk_desc *skdesc = NULL;

@@ -54,6 +54,7 @@ SRC_URI:append:summitsom = " \
     file://0094-media-i2c-ov5645-report-frame-interval.patch \
     file://0098-of-net-add-nvmem-mac-offset.patch \
     file://0099-clk-imx-pll14xx-Add-low-frequency-PLL-entries-and-i.MX8M-OPPs.patch \
+    file://0100-security-keys-make-the-securekey-desc-functions-static.patch \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     ${KERNEL_CONFIG_SUMMIT} \
     "
@@ -71,10 +72,16 @@ SRC_URI:append:summitsom-initramfs = " \
     "
 
 KERNEL_CONFIG_SUMMIT:mx8mm-generic-bsp = "file://nitrogen_imx8mm_defconfig"
-KERNEL_CONFIG_SUMMIT:mx8mp-generic-bsp = "file://nitrogen_imx8mp_defconfig"
+KERNEL_CONFIG_SUMMIT:mx8mp-generic-bsp = " \
+    file://nitrogen_imx8mp_defconfig \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'screen', '', 'file://nitrogen_imx8mp_noscreen.cfg', d)} \
+    ${@bb.utils.contains('MACHINE_FEATURES', 'camera', '', 'file://nitrogen_imx8mp_nocamera.cfg', d)} \
+    "
 KERNEL_CONFIG_SUMMIT:mx91-generic-bsp = "file://nitrogen_imx91_defconfig"
 KERNEL_CONFIG_SUMMIT:mx93-generic-bsp = "file://nitrogen_imx93_defconfig"
 KERNEL_CONFIG_SUMMIT:mx95-generic-bsp = "file://nitrogen_imx95_defconfig"
+KERNEL_CONFIG_SUMMIT:mx952-generic-bsp = "file://nitrogen_imx95_defconfig"
+KERNEL_CONFIG_SUMMIT:mx937-generic-bsp = "file://nitrogen_imx95_defconfig"
 KERNEL_CONFIG_SUMMIT:imx8mp-summitsom = "file://summitsom_defconfig"
 KERNEL_CONFIG_SUMMIT ?= ""
 

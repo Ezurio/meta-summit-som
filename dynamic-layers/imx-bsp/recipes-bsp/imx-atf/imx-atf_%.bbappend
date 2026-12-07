@@ -32,3 +32,7 @@ EXTRA_OEMAKE:append:summitsom:mx8mm-generic-bsp = " \
 EXTRA_OEMAKE_EXTRA_BUILD:append:summitsom:mx8mm-generic-bsp = " \
     BL32_BASE=0x56000000 \
     "
+
+# ATF make does not notice changed make options (SPD=opteed with the optee
+# feature). do_compile runs again whenever they change, start from a clean tree.
+do_compile[cleandirs] += "${S}/build"
