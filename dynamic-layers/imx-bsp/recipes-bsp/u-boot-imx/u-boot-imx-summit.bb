@@ -7,6 +7,9 @@ inherit summit-platform-version use-imx-security-controller-firmware
 require recipes-bsp/u-boot/u-boot.inc
 require recipes-bsp/u-boot-summit/u-boot-summit-env.inc
 
+CVE_PRODUCT = "u-boot:u-boot denx:u-boot"
+CVE_VERSION = "${SUMMIT_UBOOT_CVE_VERSION}"
+
 SRC_URI = "${SUMMIT_EXTERNAL_GIT_URI}/u-boot-som.git;${SUMMIT_EXTERNAL_GIT_SUFFIX}"
 SRC_URI:summit-internal = "${SUMMIT_INTERNAL_GIT_URI}/cp_linux-u-boot-som60.git;${SUMMIT_INTERNAL_GIT_SUFFIX}"
 
