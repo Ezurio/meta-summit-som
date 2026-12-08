@@ -2,6 +2,9 @@ require recipes-bsp/u-boot/u-boot-ti.inc
 
 inherit summit-platform-version
 
+CVE_PRODUCT = "u-boot:u-boot denx:u-boot"
+CVE_VERSION = "${SUMMIT_UBOOT_CVE_VERSION}"
+
 SUMMARY = "Summit U-Boot for TI devices"
 
 UBOOT_GIT_URI = "${SUMMIT_EXTERNAL_GIT_URI}/u-boot-som.git"
