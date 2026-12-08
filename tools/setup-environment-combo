@@ -164,7 +164,7 @@ if ${build_dir_setup_enabled}; then
         echo 'OVERRIDES .= ":summit-internal"'
 
         ${setup_vigiles} || printf '# '
-        echo 'INHERIT += "vigiles"'
+        echo 'INHERIT += "vigiles vigiles-summit"'
         echo 'VIGILES_MANIFEST_NAME ?= "${IMAGE_BASENAME}-${MACHINE}"'
 
         [ -n "${CCACHE_DIR}" ] || printf '# '
