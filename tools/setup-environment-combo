@@ -165,6 +165,7 @@ if ${build_dir_setup_enabled}; then
 
         ${setup_vigiles} || printf '# '
         echo 'INHERIT += "vigiles"'
+        echo 'VIGILES_MANIFEST_NAME ?= "${IMAGE_BASENAME}-${MACHINE}"'
 
         [ -n "${CCACHE_DIR}" ] || printf '# '
         echo 'INHERIT += "ccache"'
