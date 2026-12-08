@@ -31,17 +31,17 @@ do_configure:append() {
 }
 
 # nxpimage ahab sign encrypts all the images of the OEM containers when the
-# signing YAML has the encryption blob. So the blob stays with SUMMIT_BOOT_ENCRYPT,
+# signing YAML has the encryption blob. So the blob stays with ENCRYPTED_BOOT,
 # and goes without it, so the same spsdk_ahab.yaml serves both. The key files of
 # the blob are in SIG_SUPPORT_PATH.
 _ahab_boot_encrypt() {
-    if [ "${SUMMIT_BOOT_ENCRYPT}" != "1" ]; then
+    if [ "${ENCRYPTED_BOOT}" != "1" ]; then
         sed -i '/^blob:/,/^[^ #]/{/^blob:/d;/^[ #]/d;/^$/d}' "$1"
         return
     fi
 
     if ! grep -q '^blob:' "$1"; then
-        bbfatal "SUMMIT_BOOT_ENCRYPT needs the encryption blob in '${SIG_SUPPORT_PATH}/spsdk_ahab.yaml'"
+        bbfatal "ENCRYPTED_BOOT needs the encryption blob in '${SIG_SUPPORT_PATH}/spsdk_ahab.yaml'"
     fi
 
     for KEY in dek_key dek_keyblob; do

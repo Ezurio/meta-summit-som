@@ -24,7 +24,7 @@ export SPSDK_HAB_IMG_CERT
 export SPSDK_HAB_CSF_SIGNER
 export SPSDK_HAB_IMG_SIGNER
 # Encrypts the FIT of U-Boot, the CAAM decrypts it when the SPL authenticates it
-export SPSDK_HAB_DEK_DIR = "${@oe.utils.conditional('SUMMIT_BOOT_ENCRYPT', '1', '${SIG_SUPPORT_PATH}', '', d)}"
+export SPSDK_HAB_DEK_DIR = "${@oe.utils.conditional('ENCRYPTED_BOOT', '1', '${SIG_SUPPORT_PATH}', '', d)}"
 do_configure:append() {
     # Enable HAB so SPL authenticates the FIT at runtime and the hab_status /
     # hab_auth_img commands are available. With CONFIG_IMX_HAB set, binman signs

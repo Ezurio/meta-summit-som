@@ -32,11 +32,11 @@ SRC_URI:append:summitsom-usb-boot:am62lxx = " \
 # U-Boot 2026.01 reads SIGNING_KEY; older trees read KEY_PATH.
 export SIGNING_KEY = "${SIG_KEY_PATH}/smpk.key"
 export KEY_PATH = "${SIG_KEY_PATH}/smpk.key"
-# With SUMMIT_BOOT_ENCRYPT = "1" binman also encrypts the images that it signs
+# With ENCRYPTED_BOOT = "1" binman also encrypts the images that it signs
 # with ti-secure with the SMEK: the u-boot.img FIT images on AM62L, and the SBL
 # (R5/bl1 in tiboot3.bin, ATF in tispl.bin) of the combined ROM certificates.
 # The SMEK must be programmed in the device fuses.
-export TI_ENC_KEY_PATH = "${@'${SIG_KEY_PATH}/smek.key' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
+export TI_ENC_KEY_PATH = "${@'${SIG_KEY_PATH}/smek.key' if d.getVar('ENCRYPTED_BOOT') == '1' else ''}"
 # The AM62L binman also signs the u-boot.img FIT with custMpk and puts
 # its public key in SPL; binman finds smpk.crt through BINMAN_INDIRS.
 # This later make argument overrides the first BINMAN_INDIRS in EXTRA_OEMAKE.

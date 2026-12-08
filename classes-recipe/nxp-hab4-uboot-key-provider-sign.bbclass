@@ -17,7 +17,7 @@ python () {
 
 do_compile:prepend() {
     summit_key_provider_setup_env
-    if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
+    if [ "${ENCRYPTED_BOOT}" = "1" ]; then
         dek_dir="${B}/summit-hab4-dek"
         install -d -m 0700 "$dek_dir"
         [ -f "${SIG_KEY_PATH}/dek.bin" ] || \

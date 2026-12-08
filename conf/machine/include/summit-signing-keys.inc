@@ -23,7 +23,7 @@ SUMMIT_KERNEL_ROM_AUTH ?= "1"
 # For AHAB, set blob.dek_keyblob to the wrapped key and match blob.dek_key_size
 # to SUMMIT_DEK_BITS. The Cloud HSM path ignores blob.dek_key.
 # TI K3 uses smek.key in SIG_KEY_PATH, also needed to encrypt provisioning data.
-SUMMIT_BOOT_ENCRYPT ?= "0"
+ENCRYPTED_BOOT ?= "0"
 
 # Length of the DEK that a Cloud HSM derives: 128, 192 or 256. It must be the
 # length that the DEK blob in SIG_SUPPORT_PATH was made for.
@@ -34,5 +34,5 @@ SUMMIT_DEK_BITS ?= "256"
 # sets SUMMIT_DERIVED_KEYS to the list of its platform: native recipes do not
 # see the machine overrides, so it cannot be selected with them.
 SUMMIT_TI_DERIVED_KEYS = "smek:32:smek.key bmek:32:bmek.key"
-SUMMIT_IMX_DERIVED_KEYS = "${@'dek:%d:dek.bin' % (int(d.getVar('SUMMIT_DEK_BITS')) // 8) if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
+SUMMIT_IMX_DERIVED_KEYS = "${@'dek:%d:dek.bin' % (int(d.getVar('SUMMIT_DEK_BITS')) // 8) if d.getVar('ENCRYPTED_BOOT') == '1' else ''}"
 SUMMIT_IMX_DERIVE_ROLE = "${@'DERIVE' if d.getVar('SUMMIT_IMX_DERIVED_KEYS') else ''}"

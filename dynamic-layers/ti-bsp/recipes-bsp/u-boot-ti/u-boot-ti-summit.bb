@@ -18,10 +18,10 @@ UBOOT_GIT_BRANCH = "${SUMMIT_PLATFORM_BRANCH}"
 # Binman signs tiboot3, tispl and u-boot.img (custMpk) with the SMPK.
 export KEY_PATH = "${SIG_KEY_PATH}/smpk.key"
 
-# With SUMMIT_BOOT_ENCRYPT = "1" binman also encrypts the images that it signs in
+# With ENCRYPTED_BOOT = "1" binman also encrypts the images that it signs in
 # tispl.bin and u-boot.img with the SMEK, and the SBL of the combined ROM
 # certificate of tiboot3.bin. The SMEK must be programmed in the device fuses.
-export TI_ENC_KEY_PATH = "${@'${SIG_KEY_PATH}/smek.key' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
+export TI_ENC_KEY_PATH = "${@'${SIG_KEY_PATH}/smek.key' if d.getVar('ENCRYPTED_BOOT') == '1' else ''}"
 
 ENV_INCLUDE = ""
 ENV_INCLUDE:k3 = "recipes-bsp/u-boot-summit/u-boot-summit-env.inc"

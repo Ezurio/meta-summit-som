@@ -76,7 +76,7 @@ do_sign_boot_image_key_provider() {
     bbnote "AHAB signing flash.bin for ${SPSDK_FAMILY} via SPSDK PKCS#11 provider"
 
     # Sign all OEM AHAB containers in flash.bin
-    if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
+    if [ "${ENCRYPTED_BOOT}" = "1" ]; then
         CRYPTOGRAPHY_OPENSSL_NO_LEGACY=1 spsdk_ahab_sign.py \
             --config "${AHAB_SIGN_YAML}" \
             --support-dir "${SIG_SUPPORT_PATH}" \

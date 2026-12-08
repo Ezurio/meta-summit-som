@@ -46,7 +46,7 @@ python () {
 }
 
 # A new key or certificate signs again
-SUMMIT_KERNEL_ROM_AUTH_INPUTS:hab4 = "${SPSDK_HAB_SRK_TABLE}:True ${SPSDK_HAB_CSF_CERT}:True ${SPSDK_HAB_IMG_CERT}:True ${@d.getVar('SIG_SUPPORT_PATH') + '/dek.bin:True ' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' and not d.getVar('CLOUD_HSM_BACKEND') else ''}${@d.getVar('SIG_SUPPORT_PATH') + '/dek_blob.bin:True' if d.getVar('SUMMIT_BOOT_ENCRYPT') == '1' else ''}"
+SUMMIT_KERNEL_ROM_AUTH_INPUTS:hab4 = "${SPSDK_HAB_SRK_TABLE}:True ${SPSDK_HAB_CSF_CERT}:True ${SPSDK_HAB_IMG_CERT}:True ${@d.getVar('SIG_SUPPORT_PATH') + '/dek.bin:True ' if d.getVar('ENCRYPTED_BOOT') == '1' and not d.getVar('CLOUD_HSM_BACKEND') else ''}${@d.getVar('SIG_SUPPORT_PATH') + '/dek_blob.bin:True' if d.getVar('ENCRYPTED_BOOT') == '1' else ''}"
 SUMMIT_KERNEL_ROM_AUTH_INPUTS:ahab = "${SIG_SUPPORT_PATH}/spsdk_ahab.yaml:True"
 do_sign_kernel_fit[file-checksums] = "${@d.getVar('SUMMIT_KERNEL_ROM_AUTH_INPUTS') if d.getVar('SECURE_BOOT') == '1' else ''}"
 
@@ -87,7 +87,7 @@ do_sign_kernel_fit:hab4() {
     ${SUMMIT_KERNEL_ROM_AUTH_SETUP_ENV}
 
     ENCRYPT_OPT=""
-    if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
+    if [ "${ENCRYPTED_BOOT}" = "1" ]; then
         DEK_DIR="${SIG_SUPPORT_PATH}"
         if [ -n "${CLOUD_HSM_BACKEND}" ]; then
             DEK_DIR="${B}/summit-hab4-dek"
@@ -136,7 +136,7 @@ do_sign_kernel_fit:ahab() {
         signer2="${SUMMIT_KERNEL_ROM_AUTH_AHAB_SIGNER2}"
         encrypt=""
         dek=""
-        if [ "${SUMMIT_BOOT_ENCRYPT}" = "1" ]; then
+        if [ "${ENCRYPTED_BOOT}" = "1" ]; then
             encrypt=1
             if [ -n "${CLOUD_HSM_BACKEND}" ]; then
                 dek="${SIG_KEY_PATH}/dek.bin"
