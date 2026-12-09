@@ -1,4 +1,4 @@
-# TI provisioning-data signing via a Cloud-HSM key provider. The SMPK in
+# TI provisioning-data signing via a Cloud-HSM key provider.
 # The SMPK wrapper and derived SMEK are in SIG_KEY_PATH; provisioning data
 # stays in SIG_SUPPORT_PATH.
 

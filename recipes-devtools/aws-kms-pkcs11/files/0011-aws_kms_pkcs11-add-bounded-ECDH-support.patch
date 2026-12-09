@@ -1,0 +1,687 @@
+From: Chris Trowbridge <chris.trowbridge@ezurio.com>
+Date: Mon, 7 Dec 2026 10:00:00 -0500
+Subject: [PATCH] aws_kms_pkcs11: add bounded ECDH support
+
+Keep the provisioning private key in KMS while allowing callers to export
+an explicitly nonsensitive, extractable raw ECDH session secret. Classify
+agreement keys from GetPublicKey metadata, expose distinct public/private
+objects, and reject signing with agreement keys.
+
+Validate mechanism parameters, peer points, templates and output lengths
+before calling DeriveSharedSecret. Bound session objects, wipe secrets
+on destruction and session teardown, and document the supported contract.
+
+Signed-off-by: Chris Trowbridge <chris.trowbridge@ezurio.com>
+
+Upstream-Status: Inappropriate [bounded provisioning integration]
+---
+diff --git a/README.md b/README.md
+index beeddf1..a076ff9 100644
+--- a/README.md
++++ b/README.md
+@@ -4,6 +4,63 @@ This repository contains a PKCS#11 implementation that uses AWS KMS as its backe
+ 
+ This implementation is not meant to be complete; it only implements enough of the PKCS#11 interface to enable signing with keys previously created in KMS. Functionality such as creating new keys and listing keys is not supported (you must set the key ID you want to use explicitly as noted in the configuration section below).
+ 
++## Bounded ECDH key agreement
++
++NIST P-256 KMS keys with `KeyUsage=KEY_AGREEMENT` and the `ECDH` key agreement
++algorithm expose `CKM_ECDH1_DERIVE` (256-bit keys, `CKF_DERIVE`). They do not
++advertise or permit signing. Other key-agreement curves are not supported.
++Configure these slots with the same `kms_key_id` or `kms_key_arn` fields as
++signing slots. IAM must allow `kms:GetPublicKey` and `kms:DeriveSharedSecret`.
++
++The public and private objects are distinct and searchable by class, EC key
++type, and label. Public objects expose DER `CKA_EC_PARAMS` and the DER OCTET
++STRING `CKA_EC_POINT`. The private key exposes `CKA_DERIVE=true`,
++`CKA_SIGN=false`, `CKA_SENSITIVE=true`, and `CKA_EXTRACTABLE=false`; its value
++is never returned by KMS or the provider.
++
++`C_DeriveKey` accepts only `CK_ECDH1_DERIVE_PARAMS` with `CKD_NULL`, no shared
++data, and a 65-byte uncompressed, on-curve P-256 peer point. The provider
++encodes the peer point as SPKI for the KMS `DeriveSharedSecret` operation.
++The output template must specify `CKO_SECRET_KEY` and `CKK_GENERIC_SECRET`.
++`CKA_VALUE_LEN` defaults to 32 bytes and accepts 1 through 32 bytes; shorter
++outputs discard leading bytes. `CKA_TOKEN` must be false. Sensitivity defaults
++to true and extractability to false. `CKA_PRIVATE` defaults to true. Labels
++and IDs may contain at most 256 bytes each. Duplicate attributes, unsupported
++attributes, and enabled operation capabilities are rejected. The output is
++not modifiable or copyable and must remain destroyable.
++
++Derived secrets reside in host memory, not KMS. They are scoped to the
++creating session, with at most 64 live secrets per session. `CKA_VALUE` can
++be queried and read only when `CKA_SENSITIVE=false` and
++`CKA_EXTRACTABLE=true`. Buffer-size queries and short-buffer errors follow
++PKCS#11 attribute semantics. `C_DestroyObject`, session close, close-all, and
++finalization wipe and free these values; token keys cannot be destroyed.
++The AWS SDK uses a wiping `CryptoBuffer` for its shared-secret response.
++No shared secret is logged by the provider.
++
++For example, with python-pkcs11:
++
++```python
++secret = private_key.derive_key(
++    pkcs11.KeyType.GENERIC_SECRET, 256, store=False,
++    mechanism=pkcs11.Mechanism.ECDH1_DERIVE,
++    mechanism_param=(pkcs11.KDF.NULL, None, peer_uncompressed_point),
++    template={
++        pkcs11.Attribute.SENSITIVE: False,
++        pkcs11.Attribute.EXTRACTABLE: True,
++    },
++)
++try:
++    shared_secret = secret[pkcs11.Attribute.VALUE]
++finally:
++    secret.destroy()
++```
++
++Only the private provisioning key stays in the HSM. Callers explicitly
++requesting an exportable derived secret must protect and dispose of their
++own returned copies. This interface performs raw ECDH only: no token-secret
++persistence, key import, KDF, AES operation, or signing with agreement keys.
++
+ # Examples
+ 
+ ## PKCS#11 URIs
+diff --git a/attributes.cpp b/attributes.cpp
+index b0213e9..d28e646 100644
+--- a/attributes.cpp
++++ b/attributes.cpp
+@@ -175,6 +175,15 @@ CK_RV getKmsKeyAttributeValue(AwsKmsSlot& slot, CK_ATTRIBUTE_TYPE attr, CK_VOID_
+         case CKA_SENSITIVE:
+             return copyBoolAttribute(pValue, pulValueLen, CK_TRUE);
+ 
++        case CKA_VALUE:
++            return CKR_ATTRIBUTE_SENSITIVE;
++
++        case CKA_PRIVATE:
++            return copyBoolAttribute(pValue, pulValueLen, CK_TRUE);
++
++        case CKA_DERIVE:
++            return copyBoolAttribute(pValue, pulValueLen, slot.CanDerive() ? CK_TRUE : CK_FALSE);
++
+         case CKA_EXTRACTABLE:
+             return copyBoolAttribute(pValue, pulValueLen, CK_FALSE);
+ 
+@@ -182,7 +191,7 @@ CK_RV getKmsKeyAttributeValue(AwsKmsSlot& slot, CK_ATTRIBUTE_TYPE attr, CK_VOID_
+             if (key_data.GetLength() == 0) {
+                 return CKR_ATTRIBUTE_TYPE_INVALID;
+             }
+-            return copyBoolAttribute(pValue, pulValueLen, CK_TRUE);
++            return copyBoolAttribute(pValue, pulValueLen, slot.IsKeyAgreement() ? CK_FALSE : CK_TRUE);
+ 
+         case CKA_KEY_TYPE: {
+             if (key_data.GetLength() == 0) {
+diff --git a/aws_kms_pkcs11.cpp b/aws_kms_pkcs11.cpp
+index a06d502..efc3b6a 100644
+--- a/aws_kms_pkcs11.cpp
++++ b/aws_kms_pkcs11.cpp
+@@ -13,6 +13,8 @@
+ #include <aws/core/VersionConfig.h>
+ #include <aws/kms/KMSClient.h>
+ #include <aws/kms/model/GenerateMacRequest.h>
++#include <aws/kms/model/DeriveSharedSecretRequest.h>
++#include <limits>
+ #include <aws/kms/model/ListKeysRequest.h>
+ #include <aws/kms/model/SignRequest.h>
+ 
+@@ -45,8 +47,30 @@ static_assert(sizeof(CK_OBJECT_HANDLE) >= sizeof(void*), "Object handles are not
+ 
+ static const CK_OBJECT_HANDLE PRIVATE_KEY_HANDLE = 1;
+ static const CK_OBJECT_HANDLE CERTIFICATE_HANDLE = 2;
++static const CK_OBJECT_HANDLE PUBLIC_KEY_HANDLE = 3;
+ static const CK_OBJECT_HANDLE FIRST_OBJECT_HANDLE = PRIVATE_KEY_HANDLE;
+-static const CK_OBJECT_HANDLE LAST_OBJECT_HANDLE = CERTIFICATE_HANDLE;
++static const CK_OBJECT_HANDLE LAST_OBJECT_HANDLE = PUBLIC_KEY_HANDLE;
++
++struct DerivedSecret {
++    CK_OBJECT_HANDLE handle;
++    CK_BYTE value[32];
++    CK_ULONG length;
++    CK_BBOOL sensitive;
++    CK_BBOOL extractable;
++    CK_BBOOL private_object;
++    CK_BYTE label[256];
++    CK_ULONG label_length;
++    CK_BYTE id[256];
++    CK_ULONG id_length;
++    DerivedSecret* next;
++};
++
++static CK_OBJECT_HANDLE next_secret_handle = LAST_OBJECT_HANDLE + 1;
++
++static void free_secret(DerivedSecret* secret) {
++    OPENSSL_cleanse(secret, sizeof(*secret));
++    free(secret);
++}
+ 
+ typedef struct _session {
+     CK_SLOT_ID slot_id;
+@@ -66,6 +90,8 @@ typedef struct _session {
+     CK_BYTE_PTR sign_buffer;
+     CK_ULONG sign_buffer_len;
+     CK_ULONG sign_buffer_cap;
++    DerivedSecret* secrets;
++    CK_ULONG secret_count;
+ } CkSession;
+ 
+ // PKCS#11 init state for this process. A second C_Initialize without an
+@@ -88,6 +114,11 @@ static bool is_active_session(CkSession* session) {
+ }
+ 
+ static void free_session(CkSession* session) {
++    while (session->secrets != NULL) {
++        DerivedSecret* secret = session->secrets;
++        session->secrets = secret->next;
++        free_secret(secret);
++    }
+     if (session->find_objects_template != NULL) {
+         for (CK_ULONG i = 0; i < session->find_objects_template_count; i++) {
+             free(session->find_objects_template[i].pValue);
+@@ -603,7 +634,15 @@ CK_RV C_GetMechanismInfo(CK_SLOT_ID slotID, CK_MECHANISM_TYPE type, CK_MECHANISM
+     if (pInfo == NULL) {
+         return CKR_ARGUMENTS_BAD;
+     }
++    if (slotID >= slots->size()) return CKR_SLOT_ID_INVALID;
+     AwsKmsSlot& slot = slots->at(slotID);
++    if (type == CKM_ECDH1_DERIVE) {
++        if (!slot.CanDerive()) return CKR_MECHANISM_INVALID;
++        pInfo->ulMinKeySize = pInfo->ulMaxKeySize = 256;
++        pInfo->flags = CKF_DERIVE | CKF_EC_F_P | CKF_EC_NAMEDCURVE | CKF_EC_UNCOMPRESS;
++        return CKR_OK;
++    }
++    if (slot.IsKeyAgreement()) return CKR_MECHANISM_INVALID;
+     CK_ULONG keySize = 0;
+     switch (type) {
+     case CKM_SHA224_HMAC:
+@@ -702,6 +741,19 @@ CK_RV C_GetMechanismList(CK_SLOT_ID slotID, CK_MECHANISM_TYPE_PTR pMechanismList
+     if (pulCount == NULL_PTR) {
+         return CKR_ARGUMENTS_BAD;
+     }
++    OsslDefaultCtxGuard ctx_guard; // RAII: use a default OpenSSL context
++    if (slotID >= slots->size()) return CKR_SLOT_ID_INVALID;
++    AwsKmsSlot& slot = slots->at(slotID);
++    if (slot.IsKeyAgreement()) {
++        CK_ULONG count = slot.CanDerive() ? 1 : 0;
++        if (pMechanismList != NULL && *pulCount < count) {
++            *pulCount = count;
++            return CKR_BUFFER_TOO_SMALL;
++        }
++        if (pMechanismList != NULL && count) pMechanismList[0] = CKM_ECDH1_DERIVE;
++        *pulCount = count;
++        return CKR_OK;
++    }
+ #ifdef AWS_KMS_PKCS11_HAVE_ML_DSA
+     const CK_ULONG mech_count = 8;
+ #else
+@@ -758,12 +809,41 @@ static CK_BBOOL has_object(AwsKmsSlot& slot, CK_OBJECT_HANDLE idx) {
+         case CERTIFICATE_HANDLE:
+             return slot.GetCertificate() != NULL;
+             break;
++        case PUBLIC_KEY_HANDLE:
++            return slot.CanDerive();
+     }
+ 
+     return CK_FALSE;
+ }
+ 
+ static CK_RV getAttributeForObject(AwsKmsSlot& slot, CK_OBJECT_HANDLE idx, CK_ATTRIBUTE_TYPE attr, CK_VOID_PTR pValue, CK_ULONG_PTR pulValueLen) {
++    if (idx == PUBLIC_KEY_HANDLE) {
++        CK_ULONG value;
++        switch (attr) {
++            case CKA_CLASS: value = CKO_PUBLIC_KEY; break;
++            case CKA_PRIVATE:
++            case CKA_SENSITIVE:
++            case CKA_SIGN:
++            case CKA_DERIVE:
++            case CKA_VERIFY:
++                if (pValue != NULL && *pulValueLen < sizeof(CK_BBOOL)) {
++                    *pulValueLen = CK_UNAVAILABLE_INFORMATION;
++                    return CKR_BUFFER_TOO_SMALL;
++                }
++                if (pValue != NULL) *(CK_BBOOL*)pValue = CK_FALSE;
++                *pulValueLen = sizeof(CK_BBOOL);
++                return CKR_OK;
++            default:
++                return getKmsKeyAttributeValue(slot, attr, pValue, pulValueLen);
++        }
++        if (pValue != NULL && *pulValueLen < sizeof(value)) {
++            *pulValueLen = CK_UNAVAILABLE_INFORMATION;
++            return CKR_BUFFER_TOO_SMALL;
++        }
++        if (pValue != NULL) memcpy(pValue, &value, sizeof(value));
++        *pulValueLen = sizeof(value);
++        return CKR_OK;
++    }
+     switch (idx) {
+         case PRIVATE_KEY_HANDLE:
+             return getKmsKeyAttributeValue(slot, attr, pValue, pulValueLen);
+@@ -774,7 +854,236 @@ static CK_RV getAttributeForObject(AwsKmsSlot& slot, CK_OBJECT_HANDLE idx, CK_AT
+     return CKR_OBJECT_HANDLE_INVALID;
+ }
+ 
+-static CK_BBOOL matches_template(CkSession* session, AwsKmsSlot& slot, CK_OBJECT_HANDLE idx) {
++static CK_RV getSecretAttribute(const DerivedSecret& secret, CK_ATTRIBUTE& attr) {
++    CK_ULONG number = 0;
++    CK_BBOOL boolean = CK_FALSE;
++    const void* value = &boolean;
++    CK_ULONG length = sizeof(boolean);
++    switch (attr.type) {
++        case CKA_CLASS: number = CKO_SECRET_KEY; value = &number; length = sizeof(number); break;
++        case CKA_KEY_TYPE: number = CKK_GENERIC_SECRET; value = &number; length = sizeof(number); break;
++        case CKA_VALUE_LEN: number = secret.length; value = &number; length = sizeof(number); break;
++        case CKA_VALUE:
++            if (secret.sensitive || !secret.extractable) {
++                attr.ulValueLen = CK_UNAVAILABLE_INFORMATION;
++                return CKR_ATTRIBUTE_SENSITIVE;
++            }
++            value = secret.value; length = secret.length; break;
++        case CKA_LABEL: value = secret.label; length = secret.label_length; break;
++        case CKA_ID: value = secret.id; length = secret.id_length; break;
++        case CKA_SENSITIVE: boolean = secret.sensitive; break;
++        case CKA_EXTRACTABLE: boolean = secret.extractable; break;
++        case CKA_PRIVATE: boolean = secret.private_object; break;
++        case CKA_DESTROYABLE: boolean = CK_TRUE; break;
++        // The base key is always sensitive and never extractable.
++        case CKA_ALWAYS_SENSITIVE: boolean = secret.sensitive; break;
++        case CKA_NEVER_EXTRACTABLE: boolean = !secret.extractable; break;
++        case CKA_TOKEN:
++        case CKA_LOCAL:
++        case CKA_MODIFIABLE:
++        case CKA_COPYABLE:
++        case CKA_SIGN:
++        case CKA_SIGN_RECOVER:
++        case CKA_VERIFY:
++        case CKA_VERIFY_RECOVER:
++        case CKA_ENCRYPT:
++        case CKA_DECRYPT:
++        case CKA_WRAP:
++        case CKA_UNWRAP:
++        case CKA_DERIVE:
++            break;
++        default:
++            attr.ulValueLen = CK_UNAVAILABLE_INFORMATION;
++            return CKR_ATTRIBUTE_TYPE_INVALID;
++    }
++    if (attr.pValue != NULL && attr.ulValueLen < length) {
++        attr.ulValueLen = CK_UNAVAILABLE_INFORMATION;
++        return CKR_BUFFER_TOO_SMALL;
++    }
++    if (attr.pValue != NULL && length) memcpy(attr.pValue, value, length);
++    attr.ulValueLen = length;
++    return CKR_OK;
++}
++
++static CK_RV parseSecretTemplate(CK_ATTRIBUTE_PTR attrs, CK_ULONG count, DerivedSecret& secret) {
++    bool have_class = false, have_type = false;
++    secret.length = 32;
++    secret.sensitive = CK_TRUE;
++    secret.extractable = CK_FALSE;
++    secret.private_object = CK_TRUE;
++    if (count > 32) return CKR_TEMPLATE_INCONSISTENT;
++    for (CK_ULONG i = 0; i < count; ++i) {
++        const CK_ATTRIBUTE& attr = attrs[i];
++        for (CK_ULONG j = 0; j < i; ++j)
++            if (attrs[j].type == attr.type) return CKR_TEMPLATE_INCONSISTENT;
++        if (attr.pValue == NULL && attr.ulValueLen) return CKR_ATTRIBUTE_VALUE_INVALID;
++        if (attr.type == CKA_LABEL || attr.type == CKA_ID) {
++            if (attr.ulValueLen > 256) return CKR_ATTRIBUTE_VALUE_INVALID;
++            if (attr.type == CKA_LABEL) {
++                if (attr.ulValueLen) memcpy(secret.label, attr.pValue, attr.ulValueLen);
++                secret.label_length = attr.ulValueLen;
++            } else {
++                if (attr.ulValueLen) memcpy(secret.id, attr.pValue, attr.ulValueLen);
++                secret.id_length = attr.ulValueLen;
++            }
++            continue;
++        }
++        if (attr.type == CKA_CLASS || attr.type == CKA_KEY_TYPE || attr.type == CKA_VALUE_LEN) {
++            if (attr.pValue == NULL || attr.ulValueLen != sizeof(CK_ULONG))
++                return CKR_ATTRIBUTE_VALUE_INVALID;
++            CK_ULONG value;
++            memcpy(&value, attr.pValue, sizeof(value));
++            if (attr.type == CKA_CLASS) {
++                if (value != CKO_SECRET_KEY) return CKR_TEMPLATE_INCONSISTENT;
++                have_class = true;
++            } else if (attr.type == CKA_KEY_TYPE) {
++                if (value != CKK_GENERIC_SECRET) return CKR_TEMPLATE_INCONSISTENT;
++                have_type = true;
++            } else {
++                if (value == 0 || value > 32) return CKR_KEY_SIZE_RANGE;
++                secret.length = value;
++            }
++            continue;
++        }
++        switch (attr.type) {
++            case CKA_TOKEN:
++            case CKA_PRIVATE:
++            case CKA_SENSITIVE:
++            case CKA_EXTRACTABLE:
++            case CKA_MODIFIABLE:
++            case CKA_COPYABLE:
++            case CKA_DESTROYABLE:
++            case CKA_SIGN:
++            case CKA_SIGN_RECOVER:
++            case CKA_VERIFY:
++            case CKA_VERIFY_RECOVER:
++            case CKA_ENCRYPT:
++            case CKA_DECRYPT:
++            case CKA_WRAP:
++            case CKA_UNWRAP:
++            case CKA_DERIVE:
++                break;
++            default:
++                return CKR_ATTRIBUTE_TYPE_INVALID;
++        }
++        if (attr.pValue == NULL || attr.ulValueLen != sizeof(CK_BBOOL))
++            return CKR_ATTRIBUTE_VALUE_INVALID;
++        CK_BBOOL value;
++        memcpy(&value, attr.pValue, sizeof(value));
++        if (value != CK_TRUE && value != CK_FALSE) return CKR_ATTRIBUTE_VALUE_INVALID;
++        switch (attr.type) {
++            case CKA_PRIVATE: secret.private_object = value; break;
++            case CKA_SENSITIVE: secret.sensitive = value; break;
++            case CKA_EXTRACTABLE: secret.extractable = value; break;
++            case CKA_DESTROYABLE:
++                if (!value) return CKR_TEMPLATE_INCONSISTENT;
++                break;
++            default:
++                if (value) return CKR_TEMPLATE_INCONSISTENT;
++        }
++    }
++    return have_class && have_type ? CKR_OK : CKR_TEMPLATE_INCOMPLETE;
++}
++
++CK_RV C_DeriveKey(CK_SESSION_HANDLE hSession, CK_MECHANISM_PTR mechanism,
++                  CK_OBJECT_HANDLE base, CK_ATTRIBUTE_PTR attrs, CK_ULONG count,
++                  CK_OBJECT_HANDLE_PTR key) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) return CKR_CRYPTOKI_NOT_INITIALIZED;
++    CkSession* session = (CkSession*)hSession;
++    if (!is_active_session(session)) return CKR_SESSION_HANDLE_INVALID;
++    if (mechanism == NULL || key == NULL || (attrs == NULL && count))
++        return CKR_ARGUMENTS_BAD;
++    if (mechanism->mechanism != CKM_ECDH1_DERIVE) return CKR_MECHANISM_INVALID;
++    if (base != PRIVATE_KEY_HANDLE) return CKR_KEY_HANDLE_INVALID;
++    AwsKmsSlot& slot = slots->at(session->slot_id);
++    if (!slot.IsKeyAgreement()) return CKR_KEY_FUNCTION_NOT_PERMITTED;
++    if (!slot.CanDerive()) return CKR_KEY_TYPE_INCONSISTENT;
++    if (mechanism->pParameter == NULL || mechanism->ulParameterLen != sizeof(CK_ECDH1_DERIVE_PARAMS))
++        return CKR_MECHANISM_PARAM_INVALID;
++    CK_ECDH1_DERIVE_PARAMS params;
++    memcpy(&params, mechanism->pParameter, sizeof(params));
++    if (params.kdf != CKD_NULL || params.ulSharedDataLen != 0 || params.pSharedData != NULL ||
++        params.pPublicData == NULL || params.ulPublicDataLen != 65 || params.pPublicData[0] != 4)
++        return CKR_MECHANISM_PARAM_INVALID;
++    // Bound host secret memory and never recycle handles, including across sessions.
++    if (session->secret_count >= 64 ||
++        next_secret_handle == std::numeric_limits<CK_OBJECT_HANDLE>::max())
++        return CKR_DEVICE_MEMORY;
++    DerivedSecret* secret = (DerivedSecret*)calloc(1, sizeof(DerivedSecret));
++    if (secret == NULL) return CKR_HOST_MEMORY;
++    CK_RV rv = parseSecretTemplate(attrs, count, *secret);
++    if (rv != CKR_OK) { free_secret(secret); return rv; }
++
++    OsslDefaultCtxGuard ctx_guard;
++    EC_KEY* ec = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
++    EVP_PKEY* peer = EVP_PKEY_new();
++    EC_POINT* point = ec ? EC_POINT_new(EC_KEY_get0_group(ec)) : NULL;
++    if (ec == NULL || peer == NULL || point == NULL) {
++        EC_POINT_free(point); EC_KEY_free(ec); EVP_PKEY_free(peer);
++        free_secret(secret);
++        return CKR_HOST_MEMORY;
++    }
++    bool valid = EC_POINT_oct2point(EC_KEY_get0_group(ec), point, params.pPublicData, 65, NULL) == 1 &&
++        EC_POINT_is_at_infinity(EC_KEY_get0_group(ec), point) == 0 &&
++        EC_POINT_is_on_curve(EC_KEY_get0_group(ec), point, NULL) == 1 &&
++        EC_KEY_set_public_key(ec, point) == 1 && EVP_PKEY_set1_EC_KEY(peer, ec) == 1;
++    EC_POINT_free(point);
++    EC_KEY_free(ec);
++    unsigned char* der = NULL;
++    int der_length = valid ? i2d_PUBKEY(peer, &der) : -1;
++    EVP_PKEY_free(peer);
++    if (der_length <= 0) {
++        OPENSSL_free(der);
++        free_secret(secret);
++        return CKR_MECHANISM_PARAM_INVALID;
++    }
++    Aws::KMS::Model::DeriveSharedSecretRequest request;
++    request.SetKeyId(slot.GetKmsKeyId());
++    request.SetKeyAgreementAlgorithm(Aws::KMS::Model::KeyAgreementAlgorithmSpec::ECDH);
++    request.SetPublicKey(Aws::Utils::ByteBuffer(der, der_length));
++    OPENSSL_free(der);
++    auto outcome = execute_kms_operation_with_retries(
++        create_aws_config(slot.GetAwsRegion()), "key agreement",
++        [&request](Aws::KMS::KMSClient& kms) { return kms.DeriveSharedSecret(request); });
++    if (!outcome.IsSuccess() || outcome.GetResult().GetSharedSecret().GetLength() != 32) {
++        free_secret(secret);
++        return CKR_FUNCTION_FAILED;
++    }
++    // KMS uses CryptoBuffer, which wipes the response when outcome is destroyed.
++    // CKD_NULL truncates the leading bytes when a shorter key is requested.
++    memcpy(secret->value, outcome.GetResult().GetSharedSecret().GetUnderlyingData() + 32 - secret->length,
++           secret->length);
++    secret->handle = next_secret_handle++;
++    secret->next = session->secrets;
++    session->secrets = secret;
++    ++session->secret_count;
++    *key = secret->handle;
++    return CKR_OK;
++}
++
++CK_RV C_DestroyObject(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE object) {
++    std::lock_guard<std::recursive_mutex> lock(g_pkcs11_mutex);
++    if (!g_pkcs11_initialized) return CKR_CRYPTOKI_NOT_INITIALIZED;
++    CkSession* session = (CkSession*)hSession;
++    if (!is_active_session(session)) return CKR_SESSION_HANDLE_INVALID;
++    DerivedSecret** current = &session->secrets;
++    while (*current != NULL) {
++        if ((*current)->handle == object) {
++            DerivedSecret* secret = *current;
++            *current = secret->next;
++            --session->secret_count;
++            free_secret(secret);
++            return CKR_OK;
++        }
++        current = &(*current)->next;
++    }
++    if (has_object(slots->at(session->slot_id), object)) return CKR_ACTION_PROHIBITED;
++    return CKR_OBJECT_HANDLE_INVALID;
++}
++
++static CK_BBOOL matches_template(CkSession* session, AwsKmsSlot& slot, CK_OBJECT_HANDLE idx,
++                                DerivedSecret* secret = NULL) {
+     unsigned char* buffer = NULL;
+     CK_ULONG buffer_size = 0;
+     CK_RV res;
+@@ -783,7 +1092,10 @@ static CK_BBOOL matches_template(CkSession* session, AwsKmsSlot& slot, CK_OBJECT
+         CK_ATTRIBUTE attr = session->find_objects_template[i];
+ 
+         // Pull the real attribute value
+-        res = getAttributeForObject(slot, idx, attr.type, NULL_PTR, &buffer_size);
++        CK_ATTRIBUTE query = {attr.type, NULL, 0};
++        res = secret ? getSecretAttribute(*secret, query)
++                     : getAttributeForObject(slot, idx, attr.type, NULL_PTR, &query.ulValueLen);
++        buffer_size = query.ulValueLen;
+         if (res != CKR_OK) {
+             return CK_FALSE;
+         }
+@@ -794,8 +1106,12 @@ static CK_BBOOL matches_template(CkSession* session, AwsKmsSlot& slot, CK_OBJECT
+         if (buffer == NULL) {
+             return CKR_HOST_MEMORY;
+         }
+-        res = getAttributeForObject(slot, idx, attr.type, buffer, &buffer_size);
++        query.pValue = buffer;
++        query.ulValueLen = buffer_size;
++        res = secret ? getSecretAttribute(*secret, query)
++                     : getAttributeForObject(slot, idx, attr.type, buffer, &buffer_size);
+         if (res != CKR_OK) {
++            free(buffer);
+             return CK_FALSE;
+         }
+ 
+@@ -803,7 +1119,7 @@ static CK_BBOOL matches_template(CkSession* session, AwsKmsSlot& slot, CK_OBJECT
+         if (attr.type == CKA_CLASS) {
+             CK_OBJECT_CLASS match = *((CK_OBJECT_CLASS*)attr.pValue);
+             CK_OBJECT_CLASS actual = *((CK_OBJECT_CLASS*)buffer);
+-            if (match == CKO_PUBLIC_KEY && (actual == CKO_PUBLIC_KEY || actual == CKO_PRIVATE_KEY)) {
++            if (secret == NULL && !slot.IsKeyAgreement() && match == CKO_PUBLIC_KEY && (actual == CKO_PUBLIC_KEY || actual == CKO_PRIVATE_KEY)) {
+                 free(buffer);
+                 continue;
+             }
+@@ -832,7 +1148,7 @@ CK_RV C_FindObjects(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE_PTR phObject, C
+     }
+     AwsKmsSlot& slot = slots->at(session->slot_id);
+ 
+-    if (ulMaxObjectCount == 0 || session->find_objects_index > LAST_OBJECT_HANDLE) {
++    if (ulMaxObjectCount == 0) {
+         *pulObjectCount = 0;
+         return CKR_OK;
+     }
+@@ -847,6 +1163,17 @@ CK_RV C_FindObjects(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE_PTR phObject, C
+         }
+         session->find_objects_index += 1;
+     }
++    while (found_objects < ulMaxObjectCount) {
++        DerivedSecret* next = NULL;
++        for (DerivedSecret* secret = session->secrets; secret != NULL; secret = secret->next) {
++            if (secret->handle >= session->find_objects_index &&
++                (next == NULL || secret->handle < next->handle)) next = secret;
++        }
++        if (next == NULL) break;
++        session->find_objects_index = next->handle + 1;
++        if (matches_template(session, slot, next->handle, next))
++            phObject[found_objects++] = next->handle;
++    }
+ 
+     *pulObjectCount = found_objects;
+     return CKR_OK;
+@@ -888,11 +1215,10 @@ CK_RV C_GetAttributeValue(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE hObject,
+         return CKR_ARGUMENTS_BAD;
+     }
+ 
+-    if (hObject < FIRST_OBJECT_HANDLE || hObject > LAST_OBJECT_HANDLE) {
+-        return CKR_OBJECT_HANDLE_INVALID;
+-    }
++    DerivedSecret* secret = session->secrets;
++    while (secret != NULL && secret->handle != hObject) secret = secret->next;
+     AwsKmsSlot& slot = slots->at(session->slot_id);
+-    if (!has_object(slot, hObject)) {
++    if (secret == NULL && !has_object(slot, hObject)) {
+         return CKR_OBJECT_HANDLE_INVALID;
+     }
+ 
+@@ -902,7 +1228,9 @@ CK_RV C_GetAttributeValue(CK_SESSION_HANDLE hSession, CK_OBJECT_HANDLE hObject,
+     // the same call as the ones they need.
+     CK_RV ret = CKR_OK;
+     for (CK_ULONG i = 0; i < ulCount; i++) {
+-        CK_RV res = getAttributeForObject(slot, hObject, pTemplate[i].type, pTemplate[i].pValue, &pTemplate[i].ulValueLen);
++        CK_RV res = secret != NULL
++            ? getSecretAttribute(*secret, pTemplate[i])
++            : getAttributeForObject(slot, hObject, pTemplate[i].type, pTemplate[i].pValue, &pTemplate[i].ulValueLen);
+         switch (res) {
+             case CKR_OK:
+                 break;
+@@ -938,6 +1266,7 @@ CK_RV C_SignInit(CK_SESSION_HANDLE hSession, CK_MECHANISM_PTR pMechanism, CK_OBJ
+     }
+     {
+         AwsKmsSlot& slot = slots->at(session->slot_id);
++        if (slot.IsKeyAgreement()) return CKR_KEY_FUNCTION_NOT_PERMITTED;
+         Aws::KMS::Model::MacAlgorithmSpec alg;
+         size_t mac_size;
+         bool is_hmac_mech = hmac_mechanism_info(pMechanism->mechanism, alg, mac_size);
+@@ -1150,6 +1479,7 @@ CK_RV C_Sign(CK_SESSION_HANDLE hSession, CK_BYTE_PTR pData, CK_ULONG ulDataLen,
+     }
+ 
+     AwsKmsSlot& slot = slots->at(session->slot_id);
++    if (slot.IsKeyAgreement()) return CKR_KEY_FUNCTION_NOT_PERMITTED;
+     if (slot.IsHmac()) {
+         return sign_hmac(session, slot, pData, ulDataLen, pSignature, pulSignatureLen);
+     }
+diff --git a/aws_kms_slot.cpp b/aws_kms_slot.cpp
+index 3b4c1f2..86e58a3 100644
+--- a/aws_kms_slot.cpp
++++ b/aws_kms_slot.cpp
+@@ -32,6 +32,8 @@ AwsKmsSlot::AwsKmsSlot(const string &label, const string &kms_key_id, const stri
+ 	certificate(certificate),
+ 	public_key_data_fetched(false),
+ 	is_hmac(false),
++	key_usage(Aws::KMS::Model::KeyUsageType::NOT_SET),
++	supports_ecdh(false),
+ 	mac_algorithm(Aws::KMS::Model::MacAlgorithmSpec::NOT_SET)
+ {
+ }
+@@ -91,6 +93,11 @@ void AwsKmsSlot::FetchPublicKeyData() {
+         debug("Successfully fetched public key data.");
+         this->public_key_data = res.GetResult().GetPublicKey();
+         this->key_spec = res.GetResult().GetKeySpec();
++        this->key_usage = res.GetResult().GetKeyUsage();
++        for (auto algorithm : res.GetResult().GetKeyAgreementAlgorithms()) {
++            if (algorithm == Aws::KMS::Model::KeyAgreementAlgorithmSpec::ECDH)
++                this->supports_ecdh = true;
++        }
+     }
+     this->public_key_data_fetched = true;
+ }
+@@ -106,6 +113,15 @@ bool AwsKmsSlot::IsHmac() {
+     this->FetchPublicKeyData();
+     return this->is_hmac;
+ }
++bool AwsKmsSlot::IsKeyAgreement() {
++    this->FetchPublicKeyData();
++    return this->key_usage == Aws::KMS::Model::KeyUsageType::KEY_AGREEMENT;
++}
++bool AwsKmsSlot::CanDerive() {
++    return this->IsKeyAgreement() && this->supports_ecdh &&
++           this->key_spec == Aws::KMS::Model::KeySpec::ECC_NIST_P256 &&
++           this->public_key_data.GetLength() > 0;
++}
+ Aws::KMS::Model::MacAlgorithmSpec AwsKmsSlot::GetMacAlgorithm() {
+     this->FetchPublicKeyData();
+     return this->mac_algorithm;
+diff --git a/aws_kms_slot.h b/aws_kms_slot.h
+index 315bb31..6491494 100644
+--- a/aws_kms_slot.h
++++ b/aws_kms_slot.h
+@@ -4,6 +4,7 @@
+ #include <aws/core/utils/Array.h>
+ #include <aws/kms/model/KeySpec.h>
+ #include <aws/kms/model/MacAlgorithmSpec.h>
++#include <aws/kms/model/KeyUsageType.h>
+ #include <openssl/x509.h>
+ 
+ using std::string;
+@@ -19,6 +20,8 @@ private:
+     Aws::Utils::ByteBuffer public_key_data;
+     Aws::KMS::Model::KeySpec key_spec;
+     bool is_hmac;
++    Aws::KMS::Model::KeyUsageType key_usage;
++    bool supports_ecdh;
+     Aws::KMS::Model::MacAlgorithmSpec mac_algorithm;
+     void FetchPublicKeyData();
+ public:
+@@ -33,5 +36,7 @@ public:
+     // True for a KMS HMAC key, which has no public key and is exposed as a
+     // CKO_SECRET_KEY that only supports the CKM_SHA*_HMAC mechanisms.
+     bool IsHmac();
++    bool IsKeyAgreement();
++    bool CanDerive();
+     Aws::KMS::Model::MacAlgorithmSpec GetMacAlgorithm();
+ };
+diff --git a/unsupported.cpp b/unsupported.cpp
+index db52fec..b38bc4d 100644
+--- a/unsupported.cpp
++++ b/unsupported.cpp
+@@ -27,12 +27,6 @@ CK_RV C_DecryptUpdate(CK_SESSION_HANDLE, CK_BYTE_PTR, CK_ULONG, CK_BYTE_PTR, CK_
+ CK_RV C_DecryptVerifyUpdate(CK_SESSION_HANDLE, CK_BYTE_PTR, CK_ULONG, CK_BYTE_PTR, CK_ULONG_PTR) {
+     return CKR_FUNCTION_NOT_SUPPORTED;
+ }
+-CK_RV C_DeriveKey(CK_SESSION_HANDLE, CK_MECHANISM_PTR, CK_OBJECT_HANDLE, CK_ATTRIBUTE_PTR, CK_ULONG, CK_OBJECT_HANDLE_PTR) {
+-    return CKR_FUNCTION_NOT_SUPPORTED;
+-}
+-CK_RV C_DestroyObject(CK_SESSION_HANDLE, CK_OBJECT_HANDLE) {
+-    return CKR_FUNCTION_NOT_SUPPORTED;
+-}
+ CK_RV C_Digest(CK_SESSION_HANDLE, CK_BYTE_PTR, CK_ULONG, CK_BYTE_PTR, CK_ULONG_PTR) {
+     return CKR_FUNCTION_NOT_SUPPORTED;
+ }

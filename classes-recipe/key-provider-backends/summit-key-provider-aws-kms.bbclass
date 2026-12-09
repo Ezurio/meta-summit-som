@@ -7,6 +7,8 @@ AWS_KMS_FIT_KEY_ARN ??= ""
 AWS_KMS_AHAB_KEY_ARN ??= ""
 # Optional ML-DSA key of the second signature of an i.MX95 AHAB container
 AWS_KMS_AHAB_PQC_KEY_ARN ??= ""
+# P-256 KEY_AGREEMENT key for ELE provisioning; its private key stays in KMS.
+AWS_KMS_OEM_KA_KEY_ARN ??= ""
 AWS_KMS_UPDATE_KEY_ARN ??= ""
 # HMAC_256 key that platform symmetric keys are derived from. KMS cannot export
 # symmetric keys, so each one is the HMAC of a fixed context string. Required
@@ -22,6 +24,7 @@ HSM_AHAB_KEY_ID = "${AWS_KMS_AHAB_KEY_ARN}"
 HSM_AHAB_PQC_KEY_ID = "${AWS_KMS_AHAB_PQC_KEY_ARN}"
 HSM_UPDATE_KEY_ID = "${AWS_KMS_UPDATE_KEY_ARN}"
 HSM_DERIVE_KEY_ID = "${AWS_KMS_DERIVE_KEY_ARN}"
+HSM_OEM_KA_KEY_ID = "${AWS_KMS_OEM_KA_KEY_ARN}"
 
 SUMMIT_KEY_PROVIDER_TOOL_DEPENDS = "\
     aws-kms-pkcs11-native \
@@ -72,8 +75,9 @@ summit_key_provider_materialize_key() {
 # Writes a symmetric key derived from the HMAC key HSM_DERIVE_KEY_ID:
 # summit_key_provider_derive_key <context> <bytes, 1 to 32> <out>
 # The same context always gives the same key; use a distinct one for each key.
-# Only summit-signing-keys-native derives, and it sets SUMMIT_PKCS11_HMAC to
-# its copy of pkcs11_hmac.py; consumers read the result from SIG_KEY_PATH.
+# summit-signing-keys-native derives machine-wide keys into SIG_KEY_PATH and
+# installs pkcs11_hmac.py for recipes that derive keys only they consume.
+SUMMIT_PKCS11_HMAC ?= "${STAGING_BINDIR_NATIVE}/pkcs11_hmac.py"
 summit_key_provider_derive_key() {
     nativepython3 "${SUMMIT_PKCS11_HMAC}" \
         --module "${HSM_PKCS11_LIBRARY}" \
@@ -91,16 +95,17 @@ summit_key_provider_materialize_cert() {
         -subj "/CN=$3"
 }
 
-# Cloud HSM signing is all-or-nothing: every role in CLOUD_HSM_REQUIRED_ROLES
-# needs its ARN.
+# Cloud HSM signing is all-or-nothing: every role in CLOUD_HSM_REQUIRED_ROLES,
+# or in the arguments when given, needs its ARN.
 summit_key_provider_check_roles() {
     missing=""
-    for role in ${CLOUD_HSM_REQUIRED_ROLES}; do
+    for role in ${*:-${CLOUD_HSM_REQUIRED_ROLES}}; do
         case "$role" in
         KEY) [ -n "${AWS_KMS_KEY_ARN}" ] || missing="$missing AWS_KMS_KEY_ARN" ;;
         CSF) [ -n "${AWS_KMS_CSF_KEY_ARN}" ] || missing="$missing AWS_KMS_CSF_KEY_ARN" ;;
         IMG) [ -n "${AWS_KMS_IMG_KEY_ARN}" ] || missing="$missing AWS_KMS_IMG_KEY_ARN" ;;
         AHAB) [ -n "${AWS_KMS_AHAB_KEY_ARN}" ] || missing="$missing AWS_KMS_AHAB_KEY_ARN" ;;
+        OEM_KA) [ -n "${AWS_KMS_OEM_KA_KEY_ARN}" ] || missing="$missing AWS_KMS_OEM_KA_KEY_ARN" ;;
         FIT) [ -n "${AWS_KMS_FIT_KEY_ARN}" ] || missing="$missing AWS_KMS_FIT_KEY_ARN" ;;
         DERIVE) [ -n "${AWS_KMS_DERIVE_KEY_ARN}" ] || missing="$missing AWS_KMS_DERIVE_KEY_ARN" ;;
         UPDATE) [ -n "${AWS_KMS_UPDATE_KEY_ARN}" ] || missing="$missing AWS_KMS_UPDATE_KEY_ARN" ;;

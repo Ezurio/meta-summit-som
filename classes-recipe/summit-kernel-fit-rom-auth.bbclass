@@ -86,11 +86,14 @@ do_sign_kernel_fit:hab4() {
 
     ${SUMMIT_KERNEL_ROM_AUTH_SETUP_ENV}
 
+    # The subshell keeps the DEK cleanup trap separate from BitBake's task trap.
+    (
     ENCRYPT_OPT=""
     if [ "${ENCRYPTED_BOOT}" = "1" ]; then
         DEK_DIR="${SIG_SUPPORT_PATH}"
         if [ -n "${CLOUD_HSM_BACKEND}" ]; then
             DEK_DIR="${B}/summit-hab4-dek"
+            trap 'rm -rf "${B}/summit-hab4-dek" || bbfatal "Could not remove the staged HAB DEK"' 0
             install -d -m 0700 "$DEK_DIR"
             [ -f "${SIG_KEY_PATH}/dek.bin" ] || \
                 bbfatal "No derived DEK found in SIG_KEY_PATH (${SIG_KEY_PATH})"
@@ -115,6 +118,7 @@ do_sign_kernel_fit:hab4() {
         --csf-signer "${SPSDK_HAB_CSF_SIGNER}" \
         --img-signer "${SPSDK_HAB_IMG_SIGNER}" \
         $ENCRYPT_OPT
+    )
 }
 
 do_sign_kernel_fit:ahab() {

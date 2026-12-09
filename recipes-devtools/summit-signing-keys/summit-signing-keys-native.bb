@@ -89,6 +89,8 @@ do_install() {
         summit_key_provider_derive_key \
             "summit-key-provider/v1/$name" "$bytes" "$keydir/$file"
     done
+
+    install -D -m 0755 "${SUMMIT_PKCS11_HMAC}" "${D}${bindir}/pkcs11_hmac.py"
 }
 
 FILES:${PN} += "${datadir}/summit-signing-keys"

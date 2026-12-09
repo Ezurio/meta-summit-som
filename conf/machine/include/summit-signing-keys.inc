@@ -1,4 +1,4 @@
-CLOUD_HSM_BACKEND ??= "${@'aws-kms' if any(d.getVar(v) for v in ('AWS_KMS_KEY_ARN', 'AWS_KMS_CSF_KEY_ARN', 'AWS_KMS_IMG_KEY_ARN', 'AWS_KMS_FIT_KEY_ARN', 'AWS_KMS_AHAB_KEY_ARN', 'AWS_KMS_UPDATE_KEY_ARN')) else ''}"
+CLOUD_HSM_BACKEND ??= "${@'aws-kms' if any(d.getVar(v) for v in ('AWS_KMS_KEY_ARN', 'AWS_KMS_CSF_KEY_ARN', 'AWS_KMS_IMG_KEY_ARN', 'AWS_KMS_FIT_KEY_ARN', 'AWS_KMS_AHAB_KEY_ARN', 'AWS_KMS_AHAB_PQC_KEY_ARN', 'AWS_KMS_OEM_KA_KEY_ARN', 'AWS_KMS_UPDATE_KEY_ARN', 'AWS_KMS_DERIVE_KEY_ARN')) else ''}"
 CLOUD_HSM_BACKENDS = "aws-kms"
 
 # Private signing keys; machine includes set SIG_KEY_PATH_LOCAL. Recipes that

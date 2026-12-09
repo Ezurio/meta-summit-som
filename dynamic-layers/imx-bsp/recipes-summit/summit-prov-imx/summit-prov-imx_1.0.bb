@@ -45,6 +45,10 @@ SUMMIT_PROV_IMX_DATADIR = "${datadir}/summit-prov-imx"
 SUMMIT_PROV_IMX_ISSUE_DATE = "2026-08"
 SUMMIT_PROV_IMX_SIGNER ?= ""
 SUMMIT_PROV_IMX_SIGNER2 ?= ""
+SUMMIT_PROV_IMX_FLEET_KEY ?= "${SIG_SUPPORT_PATH}/summit-prov-imx/fleet-aes-256.bin"
+SUMMIT_PROV_IMX_PKCS11_MODULE ?= ""
+SUMMIT_PROV_IMX_OEM_KA_TOKEN ?= ""
+SUMMIT_PROV_IMX_OEM_KA_KEY_LABEL ?= ""
 
 SYSTEMD_SERVICE:${PN} = "summit-prov-imx.service"
 SYSTEMD_AUTO_ENABLE = "enable"
@@ -54,11 +58,7 @@ SUMMIT_PROV_IMX_PUBLIC_INPUTS = " \
     oem-ka-public.bin \
     key-import-tlv.bin \
     "
-SUMMIT_PROV_IMX_CRYPTO_INPUTS = " \
-    nxp-prod-ka-public.bin \
-    oem-ka-private.pem \
-    fleet-aes-256.bin \
-    "
+SUMMIT_PROV_IMX_CRYPTO_INPUTS ?= "${@'nxp-prod-ka-public.bin' if d.getVar('CLOUD_HSM_BACKEND') else 'nxp-prod-ka-public.bin oem-ka-private.pem'}"
 
 python __anonymous () {
     # Only secure builds use ELE and need the crypto and AHAB signing inputs.
@@ -67,6 +67,8 @@ python __anonymous () {
         checksums = ["%s/%s:True" % (crypto_dir, name)
                      for name in d.getVar("SUMMIT_PROV_IMX_CRYPTO_INPUTS").split()]
         checksums.append(d.expand("${SIG_SUPPORT_PATH}/spsdk_ahab.yaml:True"))
+        if not d.getVar("CLOUD_HSM_BACKEND"):
+            checksums.append(d.expand("${SUMMIT_PROV_IMX_FLEET_KEY}:True"))
         d.appendVarFlag("do_install", "file-checksums", " " + " ".join(checksums))
 
     prov_data_dir = d.expand("${SIG_SUPPORT_PATH}/prov_data")
@@ -116,7 +118,13 @@ do_install () {
 
     case "${SECURE_BOOT}" in
     1)
-        summit_prov_imx_install_secure
+        # Keep the fleet key cleanup trap separate from BitBake's task trap.
+        (
+            if [ -n "${CLOUD_HSM_BACKEND}" ]; then
+                summit_prov_imx_prepare_hsm
+            fi
+            summit_prov_imx_install_secure
+        )
         ;;
     *)
         summit_prov_imx_install_nonsecure
@@ -146,7 +154,9 @@ summit_prov_imx_install_secure () {
             bbfatal "Unneeded secret provisioning material must not be present in $crypto_dir: $secret"
     done
 
-    [ "$(stat -c %s "$crypto_dir/fleet-aes-256.bin")" -eq 32 ] || \
+    [ -f "${SUMMIT_PROV_IMX_FLEET_KEY}" ] || \
+        bbfatal "No provisioning fleet key found: ${SUMMIT_PROV_IMX_FLEET_KEY}"
+    [ "$(stat -c %s "${SUMMIT_PROV_IMX_FLEET_KEY}")" -eq 32 ] || \
         bbfatal "fleet-aes-256.bin must be exactly 32 bytes"
 
     rm -rf "${B}/generated-ele" "${B}/ele-generation-work"
@@ -160,15 +170,22 @@ summit_prov_imx_install_secure () {
             SIGNER_ARGS="$SIGNER_ARGS --signer2 ${SUMMIT_PROV_IMX_SIGNER2}"
         fi
     fi
+    pkcs11_module="${SUMMIT_PROV_IMX_PKCS11_MODULE}"
+    oem_ka_token="${SUMMIT_PROV_IMX_OEM_KA_TOKEN}"
+    oem_ka_key_label="${SUMMIT_PROV_IMX_OEM_KA_KEY_LABEL}"
     ${PYTHON} "${S}/generate_ele_artifacts.py" \
         --sig-support-path "${SIG_SUPPORT_PATH}" \
         --sig-key-path "${SIG_KEY_PATH}" \
         --crypto-dir "$crypto_dir" \
+        --fleet-key "${SUMMIT_PROV_IMX_FLEET_KEY}" \
         --nxp-prod-ka-public "$crypto_dir/nxp-prod-ka-public.bin" \
         --output-dir "${B}/generated-ele" \
         --work-dir "${B}/ele-generation-work" \
         --family "${SPSDK_FAMILY}" \
         --issue-date "${SUMMIT_PROV_IMX_ISSUE_DATE}" \
+        ${pkcs11_module:+--pkcs11-module "$pkcs11_module"} \
+        ${oem_ka_token:+--oem-ka-token "$oem_ka_token"} \
+        ${oem_ka_key_label:+--oem-ka-key-label "$oem_ka_key_label"} \
         ${SIGNER_ARGS}
     rmdir "${B}/ele-generation-work"
 
@@ -184,7 +201,7 @@ summit_prov_imx_install_secure () {
         bbfatal "Generated key-import-tlv.bin must be 141 bytes"
 
     ${PYTHON} "${S}/encrypt_prov_data.py" \
-        "$crypto_dir/fleet-aes-256.bin" \
+        "${SUMMIT_PROV_IMX_FLEET_KEY}" \
         "${B}/prov-data.tar.gz" \
         "${B}/prov-data.tar.gz.aes-gcm"
 

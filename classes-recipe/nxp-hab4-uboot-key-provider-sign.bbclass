@@ -15,6 +15,9 @@ python () {
         d.setVarFlag('do_compile', 'network', '1')
 }
 
+# The staged DEK is plaintext; cleandirs also removes one left by a failed run.
+do_compile[cleandirs] += "${B}/summit-hab4-dek"
+
 do_compile:prepend() {
     summit_key_provider_setup_env
     if [ "${ENCRYPTED_BOOT}" = "1" ]; then
@@ -30,4 +33,8 @@ do_compile:prepend() {
             bbfatal "Could not stage HAB DEK blob for signing"
         export SPSDK_HAB_DEK_DIR="$dek_dir"
     fi
+}
+
+do_compile:append() {
+    rm -rf "${B}/summit-hab4-dek"
 }

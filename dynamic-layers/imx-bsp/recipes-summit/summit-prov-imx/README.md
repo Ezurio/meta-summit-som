@@ -18,12 +18,15 @@ The design separates the following material:
 - **Provisioning content**: files that must be secret on the target, supplied in
   `prov_data/` and encrypted before entering the image.
 - **Fleet AES key**: encrypts the provisioning archive on the build host. It is
-  wrapped for ELE and is never installed in plaintext.
-- **Persistent ELE import master**: derived independently by SPSDK on the build
-  host and by ELE on the target using ECDH and HKDF. Its plaintext value exists only in the
-  temporary SPSDK workspace and is never installed on the target.
+  wrapped for ELE and is never installed in plaintext. Cloud HSM builds derive
+  it from a dedicated HMAC context; local builds supply it as a file.
+- **Persistent ELE import master**: derived independently on the build host and
+  by ELE on the target using ECDH and HKDF. Its plaintext is a temporary build
+  intermediate and is never installed on the target.
 - **OEM signing key**: authenticates the signed ELE key-exchange request. Its
   certificate must belong to the OEM SRK table trusted by the device.
+- **OEM key-agreement key**: a separate stable P-256 key used for ECDH with ELE.
+  Cloud HSM builds keep its private key in the HSM and use PKCS#11 key agreement.
 - **NXP production key-agreement key**: lets the build host and ELE derive the
   same import master. ELE holds the private key; the build uses the corresponding
   NXP public key.
@@ -37,8 +40,9 @@ and protect all associated private key material.
 
 1. The recipe uses SPSDK and the secured build's AHAB signer to create a signed
    key-exchange message requesting persistent `OEM_IMPORT_MK_SK` key ID 1.
-2. SPSDK derives the same master on the build host and uses it to create an ELE
-   key-import TLV that wraps the fleet AES key.
+2. The build derives the same master on the host and uses SPSDK to create an ELE
+   key-import TLV that wraps the fleet AES key. Local builds use the PEM OEM
+   key; Cloud HSM builds use PKCS#11 ECDH followed by the same HKDF-SHA256.
 3. The recipe archives `prov_data/` deterministically and encrypts it with the
    fleet key using AES-256-GCM and a fresh 12-byte nonce.
 4. The image contains only the signed message, OEM public key, wrapped-key TLV,
@@ -120,6 +124,65 @@ Configure only the common parent path:
     SIG_SUPPORT_PATH = "/secure/build-inputs/product/nitrogen/ahab"
 
 Non-secure builds only read `prov_data/`; the other inputs are not required.
+
+## Cloud HSM provisioning keys
+
+With `CLOUD_HSM_BACKEND = "aws-kms"` and `SECURE_BOOT = "1"`, the recipe
+replaces both local secret inputs:
+
+- `fleet-aes-256.bin` is derived by this recipe's `do_install` from
+  `AWS_KMS_DERIVE_KEY_ARN`, using HMAC-SHA256 with the exact context
+  `summit-key-provider/v1/imx-provisioning-fleet`. This context is distinct
+  from the boot DEK, SMEK, and BMEK contexts. The 32-byte result exists only in
+  a private work directory during `do_install` and is never installed in the
+  target.
+- The new `OEM_KA` role selects `AWS_KMS_OEM_KA_KEY_ARN`. This must identify an
+  `ECC_NIST_P256` KMS key with `KeyUsage = KEY_AGREEMENT`, not a signing key
+  or HMAC key. Its private key never leaves KMS. PKCS#11 exposes its public key
+  and derives a temporary, extractable ECDH shared secret for host-side HKDF.
+  The build destroys the PKCS#11 secret object after reading it and removes
+  temporary import-master files after generating the TLV.
+
+Configure these in addition to the existing AHAB, FIT, and update signing keys:
+
+```bitbake
+AWS_KMS_DERIVE_KEY_ARN = "<HMAC_256 key ARN>"
+AWS_KMS_OEM_KA_KEY_ARN = "<ECC_NIST_P256 KEY_AGREEMENT key ARN>"
+```
+
+The HMAC key needs `kms:DescribeKey` and `kms:GenerateMac`. The OEM key-agreement
+key needs `kms:DescribeKey`, `kms:GetPublicKey`, and `kms:DeriveSharedSecret`.
+Secure Cloud HSM builds of `summit-prov-imx` require both ARNs, even when
+`ENCRYPTED_BOOT = "0"`. `AWS_KMS_OEM_KA_KEY_ARN` is specific to provisioning.
+Encrypted HAB4 and AHAB builds also require `AWS_KMS_DERIVE_KEY_ARN` for the
+boot DEK, even without `summit-prov-imx`. Non-secure provisioning continues
+to use its random per-build key.
+
+Only `nxp-prod-ka-public.bin` is read from the `summit-prov-imx/` input directory
+in Cloud HSM builds. The local `oem-ka-private.pem` and `fleet-aes-256.bin` files
+are neither read nor required. The selected fleet key is used for both the ELE
+import TLV and archive encryption. `encrypt_prov_data.py` still consumes a raw
+32-byte key file; no separate AWS integration is needed in that script.
+
+The provisioning generator uses standard `CKM_ECDH1_DERIVE` with `CKD_NULL`,
+followed by HKDF-SHA256 on the host. A future Cloud HSM backend must expose the
+`HSM_OEM_KA_KEY_ID` role, PKCS#11 module and token/key labels, and support this
+operation with an extractable session shared secret. It must not export the
+OEM private key.
+
+### Migrating an existing provisioning domain
+
+Changing the OEM key-agreement key changes the persistent import master.
+An existing master at ELE key ID 1 cannot unwrap fleet keys produced under a
+different OEM key. Preserve the existing key through a supported secure import
+process, or treat the new KMS key as a new provisioning domain requiring an
+explicit device migration. This build does not migrate devices or export KMS
+private keys.
+
+Switching from a local fleet key to the derived fleet key changes the payload
+encryption key. The build generates the matching TLV and payload together, so
+this does not require changing an existing import master if the OEM
+key-agreement key and NXP key remain the same.
 
 ## i.MX95 family: ML-DSA second signature
 
@@ -205,7 +268,7 @@ is valid only for devices in those states.
 
 ### `oem-ka-private.pem`
 
-A stable P-256 OEM key-agreement private key. SPSDK uses it with the NXP
+A stable P-256 OEM key-agreement private key for local-key builds. SPSDK uses it with the NXP
 production key-agreement public key to derive the persistent ELE import master.
 The recipe derives `oem-ka-public.bin` from this key during the build.
 
@@ -221,7 +284,7 @@ Generate a new product key with:
 
 ### `fleet-aes-256.bin`
 
-The 32-byte AES-256 fleet key used to encrypt the provisioning archive. The
+The 32-byte AES-256 fleet key used by local-key builds to encrypt the provisioning archive. The
 recipe also wraps this same key in the generated ELE import TLV.
 
 This is secret build input and is never installed in the image. Generate a new
@@ -260,8 +323,9 @@ selected by the secured AHAB build.
 ### `oem-ka-public.bin`
 
 The raw 64-byte P-256 OEM key-agreement public key in `X || Y` format, derived
-from `oem-ka-private.pem`. ELE uses it with its NXP production private key to
-reproduce the import master derived by SPSDK on the build host.
+from `oem-ka-private.pem`, or read from the Cloud HSM's OEM key-agreement key.
+ELE uses it with its NXP production private key to reproduce the import master
+derived on the build host.
 
 ### `key-import-tlv.bin`
 
@@ -270,8 +334,8 @@ authenticated with CMAC under keys derived from `OEM_IMPORT_MK_SK` ID 1. It
 requests a volatile AES-256 key permitted for GCM decryption in the current
 lifecycle.
 
-SPSDK temporarily produces the shared secret, import master, wrapping key, and
-CMAC key while generating these artifacts. The recipe removes those derived
+The build temporarily produces the shared secret, import master, wrapping key,
+and CMAC key while generating these artifacts. The recipe removes those derived
 secrets after generating the TLV; they are not installed or added to the target
 package.
 

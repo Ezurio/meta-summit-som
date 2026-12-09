@@ -17,6 +17,7 @@ SRC_URI = "\
     file://0008-aws_kms_pkcs11-harden-signing-reliability.patch \
     file://0009-aws_kms_pkcs11-keep-process-global-state-alive.patch \
     file://0010-aws_kms_pkcs11-add-HMAC-support.patch \
+    file://0011-aws_kms_pkcs11-add-bounded-ECDH-support.patch \
     file://aws-kms-pkcs11-openssl.cnf \
     "
 
