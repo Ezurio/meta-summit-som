@@ -3,11 +3,11 @@ SUMMARY = "Summit SOM USB Boot Main initramfs Image"
 LICENSE = "Ezurio-Clause"
 
 SUMMIT_KEYWRITER_ENABLED = "0"
-SUMMIT_KEYWRITER_ENABLED:am62-carbon = "${@bb.utils.contains('DISTRO_FEATURES', 'summitsom-keywriter', '1', '0', d)}"
+SUMMIT_KEYWRITER_ENABLED:am62xx = "${@bb.utils.contains('DISTRO_FEATURES', 'summitsom-keywriter', '1', '0', d)}"
 
 inherit image ${@'summit-kernel-fitimage' if d.getVar('SUMMIT_KEYWRITER_ENABLED') != '1' else ''}
 
-EXTRA_IMAGEDEPENDS:remove:am62-carbon = "${@'virtual/bootloader' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else ''}"
+EXTRA_IMAGEDEPENDS:remove:am62xx = "${@'virtual/bootloader' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else ''}"
 
 python () {
     if d.getVar("SUMMIT_KEYWRITER_ENABLED") != "1":
@@ -39,10 +39,10 @@ ARCHIVE_PATH = "${DEPLOY_DIR_IMAGE}/${ARCHIVE_DIR_NAME}"
 
 RESCUE_FILES:imx-generic-bsp = "flash.bin kernel.itb imx-ram.uuu"
 RESCUE_FILES:k3 = "tiboot3.bin ${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} kernel.itb ti-ram.sh 70-ezurio-usb.rules"
-RESCUE_FILES:remove:am62-carbon = "${@'${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} kernel.itb' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else ''}"
+RESCUE_FILES:remove:am62xx = "${@'${SPL_BINARYNAME} u-boot.${UBOOT_SUFFIX} kernel.itb' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else ''}"
 
 K3_TIBOOT3_SOURCE = "tiboot3.bin"
-K3_TIBOOT3_SOURCE:am62-carbon = "${@'tiboot3.bin.kw' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else 'tiboot3.bin'}"
+K3_TIBOOT3_SOURCE:am62xx = "${@'tiboot3.bin.kw' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else 'tiboot3.bin'}"
 
 NORMAL_RESCUE_DEPENDENCIES = " \
     virtual/kernel:do_deploy \
@@ -51,7 +51,7 @@ NORMAL_RESCUE_DEPENDENCIES = " \
     summit-image-tools:do_deploy \
 "
 RESCUE_DEPENDENCIES = "${NORMAL_RESCUE_DEPENDENCIES}"
-RESCUE_DEPENDENCIES:am62-carbon = "${@'summit-keywriter:do_deploy summit-image-tools:do_deploy' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else d.getVar('NORMAL_RESCUE_DEPENDENCIES')}"
+RESCUE_DEPENDENCIES:am62xx = "${@'summit-keywriter:do_deploy summit-image-tools:do_deploy' if d.getVar('SUMMIT_KEYWRITER_ENABLED') == '1' else d.getVar('NORMAL_RESCUE_DEPENDENCIES')}"
 
 addtask create_archive after do_image_complete before do_build
 

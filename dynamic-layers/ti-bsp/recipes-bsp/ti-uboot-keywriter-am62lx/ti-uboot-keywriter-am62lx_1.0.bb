@@ -18,7 +18,7 @@ KEYWRITER_FIRMWARE_DIR = "${nonarch_base_libdir}/firmware/ti-uboot-keywriter"
 
 do_install() {
     install -d "${D}${KEYWRITER_FIRMWARE_DIR}/ti-sysfw"
-    python3 "${S}/tools/copy_firmware_binaries.py" \
+    nativepython3 "${S}/tools/copy_firmware_binaries.py" \
         am62lx "${D}${KEYWRITER_FIRMWARE_DIR}"
 }
 

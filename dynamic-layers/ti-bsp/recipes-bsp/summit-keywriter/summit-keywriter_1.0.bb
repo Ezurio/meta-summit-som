@@ -17,7 +17,7 @@ DEPENDS = " \
 
 REQUIRED_DISTRO_FEATURES = "summitsom-keywriter"
 
-COMPATIBLE_MACHINE = "^am62-carbon$"
+COMPATIBLE_MACHINE = "am62xx"
 
 MCU_PLUS_SDK_PATH = "${B}/mcu-plus-sdk"
 CG_TOOL_ROOT = "${RECIPE_SYSROOT_NATIVE}${libexecdir}/ti-cgt-clang"
