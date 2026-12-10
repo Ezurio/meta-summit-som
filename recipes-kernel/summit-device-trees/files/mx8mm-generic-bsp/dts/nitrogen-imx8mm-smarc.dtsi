@@ -1067,7 +1067,7 @@
 		compatible = "brcm,bcm4329-fmac", "ti,cc33xxbt";
 	};
 
-	wifi-ti@2 {
+	radio@2 {
 		reg = <2>;
 		compatible = "ti,cc33xx";
 
