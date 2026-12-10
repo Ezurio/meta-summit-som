@@ -476,22 +476,14 @@
 	/* Disabled by U-Boot when no radio is detected */
 	status = "okay";
 
-	bt-ti@1 {
+	radio@1 {
 		reg = <1>;
-		compatible = "ti,cc33xxbt";
-		status = "disabled";
+		compatible = "brcm,bcm4329-fmac", "ti,cc33xxbt";
 	};
 
 	wifi-ti@2 {
 		reg = <2>;
 		compatible = "ti,cc33xx";
-		status = "disabled";
-	};
-
-	wifi-ifx@1 {
-		reg = <1>;
-		compatible = "brcm,bcm4329-fmac";
-		status = "disabled";
 	};
 };
 

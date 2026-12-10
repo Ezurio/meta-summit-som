@@ -189,7 +189,7 @@ new file mode 100644
 index 00000000000..99144602e65
 --- /dev/null
 +++ b/board/summit/common/sdio-pnp.c
-@@ -0,0 +1,496 @@
+@@ -0,0 +1,491 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Read the SDIO manufacturer/device ID (CISTPL_MANFID) of an on-board radio.
@@ -621,9 +621,10 @@ index 00000000000..99144602e65
 +}
 +
 +/*
-+ * The Linux device tree has the SDIO port enabled and every radio node
-+ * disabled. Disable the port if no radio was found by summit_sdio_detect()
-+ * and otherwise enable only what matches the radio found.
++ * The Linux device tree has the SDIO port and its radio nodes enabled, the
++ * SDIO core does not look at the status of the radio nodes. Disable the port
++ * if no radio was found by summit_sdio_detect(), and enable the Bluetooth UART
++ * node that matches the radio found.
 + */
 +void summit_sdio_ft_setup(void *fdt)
 +{
@@ -645,13 +646,7 @@ index 00000000000..99144602e65
 +	case 0:
 +		sdio_set_status(fdt, off, NULL, FDT_STATUS_DISABLED);
 +		break;
-+	case SUMMIT_SDIO_VENDOR_BROADCOM:
-+	case SUMMIT_SDIO_VENDOR_CYPRESS:
-+		sdio_set_status(fdt, off, "wifi-ifx", FDT_STATUS_OKAY);
-+		break;
 +	case SUMMIT_SDIO_VENDOR_TI:
-+		sdio_set_status(fdt, off, "bt-ti", FDT_STATUS_OKAY);
-+		sdio_set_status(fdt, off, "wifi-ti", FDT_STATUS_OKAY);
 +		summit_sdio_set_power_off_card(fdt, off);
 +		break;
 +	}
