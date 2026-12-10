@@ -1,5 +1,5 @@
 # SUMMIT_PLATFORM_VERSION ?= "lrd-14.25.0.x"
-SUMMIT_PLATFORM_VERSION ?= "LRD-REL-14.25.0.30"
+SUMMIT_PLATFORM_VERSION ?= "LRD-REL-14.25.0.31"
 
 # Upstream U-Boot version (VERSION.PATCHLEVEL of u-boot-som) reported to the
 # CVE scanners; PV of the U-Boot recipes is the platform version instead.
