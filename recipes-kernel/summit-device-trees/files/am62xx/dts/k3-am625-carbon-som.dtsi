@@ -1393,7 +1393,8 @@
 
 	radio@1 {
 		reg = <1>;
-		compatible = "brcm,bcm4329-fmac", "ti,cc33xxbt";
+		compatible = "brcm,bcm4329-fmac", "ti,cc33xxbt", "marvell,sd8997";
+		fwtype = "sdio-uart";
 	};
 
 	wifi-ti@2 {
@@ -1402,12 +1403,6 @@
 
 		pinctrl-names = "default";
 		pinctrl-0 = <&main_wifi_wake_ti_pins_default>;
-	};
-
-	wifi-mvl {
-		compatible = "marvell,sd8997";
-		fwtype = "sdio-uart";
-		status = "disabled";
 	};
 };
 
