@@ -1,0 +1,157 @@
+Subject: [PATCH] pinctrl: imx8mp: add pads without mux registers
+
+Add the i.MX8MP pads that have PAD_CTL registers but no mux registers
+to the pinctrl driver. The CLKIN/CLKOUT pads use pin IDs above the
+existing dense range, so size the MMIO register table by the largest
+pin ID and look up pin names by ID rather than descriptor array index.
+
+Upstream-Status: Pending
+---
+ arch/arm64/boot/dts/freescale/imx8mp-pinfunc.h     | 13 +++++++++++++
+ drivers/pinctrl/freescale/pinctrl-imx.c            | 23 +++++++++++++--------
+ drivers/pinctrl/freescale/pinctrl-imx8mp.c         | 26 ++++++++++++++++++++++
+ 3 files changed, 53 insertions(+), 9 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/freescale/imx8mp-pinfunc.h b/arch/arm64/boot/dts/freescale/imx8mp-pinfunc.h
+index ba6497531191..78a56e2d4152 100644
+--- a/arch/arm64/boot/dts/freescale/imx8mp-pinfunc.h
++++ b/arch/arm64/boot/dts/freescale/imx8mp-pinfunc.h
+@@ -828,5 +828,18 @@
+ #define MX8MP_IOMUXC_HDMI_HPD__I2C6_SDA                              0x24C 0x4AC 0x5D0 0x3 0x3
+ #define MX8MP_IOMUXC_HDMI_HPD__CAN2_RX                               0x24C 0x4AC 0x550 0x4 0x3
+ #define MX8MP_IOMUXC_HDMI_HPD__GPIO3_IO29                            0x24C 0x4AC 0x000 0x5 0x0
++#define MX8MP_IOMUXC_BOOT_MODE0                                      0x000 0x250 0x000 0x0 0x0
++#define MX8MP_IOMUXC_BOOT_MODE1                                      0x000 0x254 0x000 0x0 0x0
++#define MX8MP_IOMUXC_BOOT_MODE2                                      0x000 0x258 0x000 0x0 0x0
++#define MX8MP_IOMUXC_BOOT_MODE3                                      0x000 0x25C 0x000 0x0 0x0
++#define MX8MP_IOMUXC_JTAG_MOD                                        0x000 0x260 0x000 0x0 0x0
++#define MX8MP_IOMUXC_JTAG_TDI                                        0x000 0x264 0x000 0x0 0x0
++#define MX8MP_IOMUXC_JTAG_TMS                                        0x000 0x268 0x000 0x0 0x0
++#define MX8MP_IOMUXC_JTAG_TCK                                        0x000 0x26C 0x000 0x0 0x0
++#define MX8MP_IOMUXC_JTAG_TDO                                        0x000 0x270 0x000 0x0 0x0
++#define MX8MP_IOMUXC_CLKIN1                                          0x000 0x4B0 0x000 0x0 0x0
++#define MX8MP_IOMUXC_CLKIN2                                          0x000 0x4B4 0x000 0x0 0x0
++#define MX8MP_IOMUXC_CLKOUT1                                         0x000 0x4B8 0x000 0x0 0x0
++#define MX8MP_IOMUXC_CLKOUT2                                         0x000 0x4BC 0x000 0x0 0x0
+ 
+ #endif /* __DTS_IMX8MP_PINFUNC_H */
+diff --git a/drivers/pinctrl/freescale/pinctrl-imx.c b/drivers/pinctrl/freescale/pinctrl-imx.c
+index 731c58ad43ee..185213271af0 100644
+--- a/drivers/pinctrl/freescale/pinctrl-imx.c
++++ b/drivers/pinctrl/freescale/pinctrl-imx.c
+@@ -175,7 +175,7 @@ static int imx_pmx_set_one_pin_mmio(struct imx_pinctrl *ipctl,
+ 
+ 	if (pin_reg->mux_reg == -1) {
+ 		dev_dbg(ipctl->dev, "Pin(%s) does not support mux function\n",
+-			info->pins[pin_id].name);
++			pin_get_name(ipctl->pctl, pin_id));
+ 		return 0;
+ 	}
+ 
+@@ -301,7 +301,7 @@ static int imx_pinconf_get_mmio(struct pinctrl_dev *pctldev, unsigned pin_id,
+ 
+ 	if (pin_reg->conf_reg == -1) {
+ 		dev_err(ipctl->dev, "Pin(%s) does not support config function\n",
+-			info->pins[pin_id].name);
++			pin_get_name(pctldev, pin_id));
+ 		return -EINVAL;
+ 	}
+ 
+@@ -336,12 +336,11 @@ static int imx_pinconf_set_mmio(struct pinctrl_dev *pctldev,
+ 
+ 	if (pin_reg->conf_reg == -1) {
+ 		dev_err(ipctl->dev, "Pin(%s) does not support config function\n",
+-			info->pins[pin_id].name);
++			pin_get_name(pctldev, pin_id));
+ 		return -EINVAL;
+ 	}
+ 
+-	dev_dbg(ipctl->dev, "pinconf set pin %s\n",
+-		info->pins[pin_id].name);
++	dev_dbg(ipctl->dev, "pinconf set pin %s\n", pin_get_name(pctldev, pin_id));
+ 
+ 	for (i = 0; i < num_configs; i++) {
+ 		if (info->flags & SHARE_MUX_CONF_REG) {
+@@ -500,8 +499,8 @@ static void imx_pinctrl_parse_pin_mmio(struct imx_pinctrl *ipctl,
+ 
+ 	*list_p = list;
+ 
+-	dev_dbg(ipctl->dev, "%s: 0x%x 0x%08lx", info->pins[*pin_id].name,
+-			     pin_mmio->mux_mode, pin_mmio->config);
++	dev_dbg(ipctl->dev, "%s: 0x%x 0x%08lx", pin_get_name(ipctl->pctl, *pin_id),
++		pin_mmio->mux_mode, pin_mmio->config);
+ }
+ 
+ static int imx_pinctrl_parse_groups(struct device_node *np,
+@@ -707,5 +706,6 @@ int imx_pinctrl_probe(struct platform_device *pdev,
+ 	struct imx_pinctrl *ipctl;
+ 	struct regmap *gpr;
++	unsigned int npin_regs = 0;
+ 	int ret, i;
+ 
+ 	if (!info || !info->pins || !info->npins) {
+@@ -726,13 +726,18 @@ int imx_pinctrl_probe(struct platform_device *pdev,
+ 		return -ENOMEM;
+ 
+ 	if (!(info->flags & IMX_USE_SCU)) {
+-		ipctl->pin_regs = devm_kmalloc_array(&pdev->dev, info->npins,
++		for (i = 0; i < info->npins; i++) {
++			if (info->pins[i].number >= npin_regs)
++				npin_regs = info->pins[i].number + 1;
++		}
++
++		ipctl->pin_regs = devm_kmalloc_array(&pdev->dev, npin_regs,
+ 						     sizeof(*ipctl->pin_regs),
+ 						     GFP_KERNEL);
+ 		if (!ipctl->pin_regs)
+ 			return -ENOMEM;
+ 
+-		for (i = 0; i < info->npins; i++) {
++		for (i = 0; i < npin_regs; i++) {
+ 			ipctl->pin_regs[i].mux_reg = -1;
+ 			ipctl->pin_regs[i].conf_reg = -1;
+ 		}
+diff --git a/drivers/pinctrl/freescale/pinctrl-imx8mp.c b/drivers/pinctrl/freescale/pinctrl-imx8mp.c
+index 88abc257318f..d057ea7a1eba 100644
+--- a/drivers/pinctrl/freescale/pinctrl-imx8mp.c
++++ b/drivers/pinctrl/freescale/pinctrl-imx8mp.c
+@@ -161,6 +161,19 @@ enum imx8mp_pads {
+ 	MX8MP_IOMUXC_HDMI_DDC_SDA = 145,
+ 	MX8MP_IOMUXC_HDMI_CEC = 146,
+ 	MX8MP_IOMUXC_HDMI_HPD = 147,
++	MX8MP_IOMUXC_BOOT_MODE0 = 148,
++	MX8MP_IOMUXC_BOOT_MODE1 = 149,
++	MX8MP_IOMUXC_BOOT_MODE2 = 150,
++	MX8MP_IOMUXC_BOOT_MODE3 = 151,
++	MX8MP_IOMUXC_JTAG_MOD = 152,
++	MX8MP_IOMUXC_JTAG_TDI = 153,
++	MX8MP_IOMUXC_JTAG_TMS = 154,
++	MX8MP_IOMUXC_JTAG_TCK = 155,
++	MX8MP_IOMUXC_JTAG_TDO = 156,
++	MX8MP_IOMUXC_CLKIN1 = 0x4b0 / 4,
++	MX8MP_IOMUXC_CLKIN2 = 0x4b4 / 4,
++	MX8MP_IOMUXC_CLKOUT1 = 0x4b8 / 4,
++	MX8MP_IOMUXC_CLKOUT2 = 0x4bc / 4,
+ };
+ 
+ /* Pad names for the pinmux subsystem */
+@@ -313,6 +326,19 @@ static const struct pinctrl_pin_desc imx8mp_pinctrl_pads[] = {
+ 	IMX_PINCTRL_PIN(MX8MP_IOMUXC_HDMI_DDC_SDA),
+ 	IMX_PINCTRL_PIN(MX8MP_IOMUXC_HDMI_CEC),
+ 	IMX_PINCTRL_PIN(MX8MP_IOMUXC_HDMI_HPD),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_BOOT_MODE0),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_BOOT_MODE1),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_BOOT_MODE2),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_BOOT_MODE3),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_JTAG_MOD),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_JTAG_TDI),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_JTAG_TMS),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_JTAG_TCK),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_JTAG_TDO),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_CLKIN1),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_CLKIN2),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_CLKOUT1),
++	IMX_PINCTRL_PIN(MX8MP_IOMUXC_CLKOUT2),
+ };
+ 
+ static const struct imx_pinctrl_soc_info imx8mp_pinctrl_info = {
