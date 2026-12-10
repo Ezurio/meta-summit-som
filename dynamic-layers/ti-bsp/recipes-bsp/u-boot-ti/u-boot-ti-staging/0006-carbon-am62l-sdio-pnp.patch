@@ -45,20 +45,32 @@ diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-
 index 2105d9a7696..d51aa7ec42d 100644
 --- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 +++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
-@@ -87,13 +87,6 @@
+@@ -87,19 +87,21 @@
  &exp0 {
  	bootph-all;
  
 -	wifi_en {
--		bootph-all;
--		gpio-hog;
--		gpios = <0 GPIO_ACTIVE_HIGH>;
--		output-low;
--	};
--
- 	bt_en {
++	bt_en {
  		bootph-all;
  		gpio-hog;
+-		gpios = <0 GPIO_ACTIVE_HIGH>;
++		gpios = <1 GPIO_ACTIVE_HIGH>;
+ 		output-low;
+ 	};
+ 
+-	bt_en {
++#if !defined(CONFIG_SUMMIT_SDIO_PNP) && !defined(CONFIG_SPL_SUMMIT_SDIO_PNP)
++	wl_en {
+ 		bootph-all;
+ 		gpio-hog;
+-		gpios = <1 GPIO_ACTIVE_HIGH>;
++		gpios = <0 GPIO_ACTIVE_HIGH>;
+ 		output-low;
+ 	};
++#endif
+ 
+ 	carrier_pwr_en {
+ 		bootph-all;
 diff --git a/arch/arm/dts/k3-am62l-carbon-som.dtsi b/arch/arm/dts/k3-am62l-carbon-som.dtsi
 index eb31a631776..4f9c8bd0deb 100644
 --- a/arch/arm/dts/k3-am62l-carbon-som.dtsi
@@ -68,8 +80,8 @@ index eb31a631776..4f9c8bd0deb 100644
  		gpios = <&exp0 0 GPIO_ACTIVE_HIGH>;
  		enable-active-high;
 +
-+		startup-delay-us = <40000>;
-+		off-on-delay-us = <100>;
++		startup-delay-us = <50000>;
++		off-on-delay-us = <1000>;
  	};
  
  	wifi_wakeup: wifi-wakeup {
@@ -177,7 +189,7 @@ new file mode 100644
 index 00000000000..99144602e65
 --- /dev/null
 +++ b/board/summit/common/sdio-pnp.c
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,496 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Read the SDIO manufacturer/device ID (CISTPL_MANFID) of an on-board radio.
@@ -599,7 +611,8 @@ index 00000000000..99144602e65
 +	ret = summit_sdio_get_id(SUMMIT_WIFI_MMC_DEV, &sdio_vendor,
 +				 &sdio_device);
 +	if (ret) {
-+		sdio_err("SDIO: no radio found (%d)\n", ret);
++		/* Also in the SPL, a silent failure cannot be told from not running */
++		printf("SDIO: no radio found (%d)\n", ret);
 +		sdio_vendor = 0;
 +		sdio_device = 0;
 +	} else {

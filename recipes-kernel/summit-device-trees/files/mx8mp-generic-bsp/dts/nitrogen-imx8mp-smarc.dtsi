@@ -54,6 +54,8 @@
 
 		regulator-min-microvolt = <1800000>;
 		regulator-max-microvolt = <1800000>;
+		regulator-boot-on;
+		regulator-always-on;
 	};
 
 	reg_vdd_3v3: regulator-vdd-3v3 {
@@ -62,6 +64,8 @@
 
 		regulator-min-microvolt = <3300000>;
 		regulator-max-microvolt = <3300000>;
+		regulator-boot-on;
+		regulator-always-on;
 	};
 
 	reg_vdd_5v0: regulator-vdd-5v0 {
@@ -70,6 +74,8 @@
 
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
+		regulator-boot-on;
+		regulator-always-on;
 	};
 
 	reg_usdhc2_vmmc: regulator-usdhc2-vmmc {
@@ -125,9 +131,12 @@
 		assigned-clock-parents = <&clk IMX8MP_CLK_32K>;
 		assigned-clock-rates = <32768>;
 
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_reg_slow_clock>;
 		clocks = <&clk IMX8MP_CLK_CLKOUT1>;
 
-		startup-delay-us = <10000>;
+		startup-delay-us = <100000>;
+		regulator-always-on;
 	};
 
 	reg_wifi_en: regulator-wifi-en {
@@ -143,8 +152,8 @@
 		pinctrl-0 = <&pinctrl_reg_wifi_en>;
 		gpio = <&gpio3 4 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
-		startup-delay-us = <40000>;
-		off-on-delay-us = <100>;
+		startup-delay-us = <50000>;
+		off-on-delay-us = <1000>;
 	};
 
 	reg_i2c_mux_som: regulator-i2c-mux-som {
@@ -710,6 +719,12 @@
 		>;
 	};
 
+	pinctrl_reg_slow_clock: reg-slow-clock-grp {
+		fsl,pins = <
+			MX8MP_IOMUXC_CLKOUT1	(MX8MP_DSE_X2 | MX8MP_FSEL_FAST)
+		>;
+	};
+
 	pinctrl_sai3: sai3-grp {
 		fsl,pins = <
 			MX8MP_IOMUXC_SAI3_TXFS__AUDIOMIX_SAI3_TX_SYNC	0xd6
@@ -970,7 +985,7 @@
 	status = "okay";
 
 	bt_ifx: bluetooth-ifx {
-		compatible = "brcm,bcm4329-bt";
+		compatible = "infineon,cyw55572-bt";
 		vbat-supply = <&reg_slow_clock>;
 		vddio-supply = <&reg_vdd_1v8>;
 		brcm,requires-autobaud-mode;

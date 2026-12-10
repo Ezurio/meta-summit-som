@@ -142,8 +142,8 @@
 		pinctrl-0 = <&pinctrl_wlan_en>;
 		gpios = <&gpio2 3 GPIO_ACTIVE_HIGH>;	/* W_DISABLE1# / WL_EN */
 		enable-active-high;
-		startup-delay-us = <40000>;
-		off-on-delay-us = <100>;
+		startup-delay-us = <50000>;
+		off-on-delay-us = <1000>;
 	};
 
 	wifi_wakeup: wifi-wakeup {

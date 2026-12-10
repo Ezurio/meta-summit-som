@@ -242,8 +242,8 @@
 		gpios = <&main_gpio0 20 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 
-		startup-delay-us = <40000>;
-		off-on-delay-us = <100>;
+		startup-delay-us = <50000>;
+		off-on-delay-us = <1000>;
 	};
 
 	wifi_wakeup: wifi-wakeup {
