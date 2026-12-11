@@ -25,6 +25,14 @@ SRC_URI:append:summitsom:mx95-generic-bsp = " \
     file://0002-imx95-pass-spl-dtb-to-optee.patch \
     "
 
+SRC_URI:append:summitsom:mx952-generic-bsp = " \
+    file://0003-imx952-add-bl31-params-parse-sources.patch \
+    "
+
+SRC_URI:append:summitsom:mx937-generic-bsp = " \
+    file://0003-imx937-add-bl31-params-parse-sources.patch \
+    "
+
 EXTRA_OEMAKE:append:summitsom:mx8mm-generic-bsp = " \
     BL32_BASE=0x56000000 \
     "

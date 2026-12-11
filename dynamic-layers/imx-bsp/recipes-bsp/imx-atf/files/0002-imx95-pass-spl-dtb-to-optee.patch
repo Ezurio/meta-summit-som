@@ -24,8 +24,8 @@ Upstream-Status: Inappropriate Custom decision
 +	bl32_image_ep_info.args.arg3 = arg1;
  #endif
  #endif
-+	/* The SPL runs from OCRAM and passes v2 params with the BL32/BL33 entry points */
-+	imx_bl31_params_parse(arg0, 0x20480000, 0x80000,
++	/* The SPL runs from OCRAM (0x20480000, 352 KB) and passes v2 params with the BL32/BL33 entry points */
++	imx_bl31_params_parse(arg0, 0x20480000, 0x58000,
 +			      &bl32_image_ep_info, &bl33_image_ep_info);
 +
 +	/* Pass the DTB from SPL to BL33 in x0, as the arm64 Linux boot protocol requires */

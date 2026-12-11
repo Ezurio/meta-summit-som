@@ -1,0 +1,23 @@
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Fri, 11 Dec 2026 16:30:00 -0500
+Subject: [PATCH] imx937: build the sources needed by the SPL params parsing
+
+imx9_bl31_setup.c is shared with the i.MX95, and the "pass the SPL DTB"
+patch makes it call imx_bl31_params_parse(). Link the files that provide it,
+as is done for the i.MX95.
+
+Signed-off-by: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+
+Upstream-Status: Inappropriate Custom decision
+---
+--- a/plat/imx/imx9/imx937/platform.mk
++++ b/plat/imx/imx9/imx937/platform.mk
+@@ -27,6 +27,8 @@
+ 				plat/common/plat_psci_common.c			\
+ 				plat/imx/common/plat_imx8_gic.c			\
+ 				plat/imx/common/imx_bl31_common.c		\
++				plat/imx/common/imx_common.c			\
++				common/desc_image_load.c			\
+ 				plat/imx/common/imx_sip_handler.c		\
+ 				plat/imx/common/imx_sip_svc.c			\
+ 				plat/imx/common/imx9_sm_sema.c			\
