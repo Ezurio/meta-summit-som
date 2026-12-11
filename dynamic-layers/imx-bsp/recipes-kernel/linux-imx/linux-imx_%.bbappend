@@ -12,6 +12,8 @@ SRC_URI:append:summitsom = " \
     file://0011-lvds-codec-output-bridge.patch \
     file://0012-lvds-codec-frequency-limit.patch \
     file://0008-fsl_aud2htx-probe.patch \
+    file://0008-hwmon-ina2xx-add-support-for-ina232.patch \
+    file://0009-dt-bindings-hwmon-ina2xx-add-ina232.patch \
     file://0010-imx-sdma.patch \
     file://0011-fsl-sai.patch \
     file://0012-fsl-easrc.patch \
