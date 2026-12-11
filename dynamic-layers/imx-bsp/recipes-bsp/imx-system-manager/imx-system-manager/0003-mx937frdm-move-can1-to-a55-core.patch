@@ -1,51 +1,49 @@
-From db9043a8bc4bceb3537db9124633d4dd27c8829d Mon Sep 17 00:00:00 2001
-From: Gary Bisson <gary.bisson@ezurio.com>
-Date: Wed, 2 Oct 2024 15:20:51 +0200
-Subject: [PATCH 2/2] mx95evk: move can1 to a55 core
+From f7f790f63e0da03fe26b81d1929d6ed8f94f3fff Mon Sep 17 00:00:00 2001
+From: Ezurio <support@ezurio.com>
+Date: Fri, 11 Dec 2026 14:51:00 -0500
+Subject: [PATCH 3/3] mx937frdm: move can1 to a55 core
 
-Signed-off-by: Gary Bisson <gary.bisson@ezurio.com>
+Upstream-Status: Inappropriate [no upstream]
 ---
- configs/mx95evk.cfg            |  3 ++-
- configs/mx95evk/config_bctrl.h | 14 +++++++-------
- configs/mx95evk/config_scmi.h  |  7 ++++---
- configs/mx95evk/config_trdc.h  |  4 ++--
- 4 files changed, 15 insertions(+), 13 deletions(-)
+ configs/mx937frdm.cfg            |  3 ++-
+ configs/mx937frdm/config_bctrl.h | 10 +++++-----
+ configs/mx937frdm/config_scmi.h  |  7 ++++---
+ configs/mx937frdm/config_trdc.h  |  3 +--
+ 4 files changed, 12 insertions(+), 11 deletions(-)
 
-Upstream-Status: Inappropriate No upstream
-
-Index: imx-system-manager-2026q3/configs/mx95evk.cfg
-===================================================================
---- imx-system-manager-2026q3.orig/configs/mx95evk.cfg	2026-11-14 14:30:01.938565631 -0500
-+++ imx-system-manager-2026q3/configs/mx95evk.cfg	2026-11-14 14:30:23.352708202 -0500
-@@ -397,7 +397,6 @@
- # Resources
+diff --git a/configs/mx937frdm.cfg b/configs/mx937frdm.cfg
+index 6449103..1676e7a 100644
+--- a/configs/mx937frdm.cfg
++++ b/configs/mx937frdm.cfg
+@@ -352,7 +352,6 @@ SYS                         ALL
  
  M7P                 OWNER  # CPUs must be first
+ ATU_M7              OWNER
 -CAN_FD1             OWNER
+ DMA_CRC3            OWNER
  FSB                 READONLY
  IRQSTEER_M7         OWNER
- LPIT1               OWNER
-@@ -501,6 +500,7 @@
- # API
+@@ -449,6 +448,7 @@ CHANNEL             db=1, xport=smt, rpc=scmi, type=p2a_notify
  
  PERF_A55            ALL
+ PERF_DRAM           ALL
 +PERLPI_CAN1         ALL
  PERLPI_CAN2         ALL
  PERLPI_CAN3         ALL
- PERLPI_CAN4         ALL
-@@ -618,6 +618,7 @@
- CAMERA6             OWNER
- CAMERA7             OWNER
- CAMERA8             OWNER
+ PERLPI_GPIO2        ALL
+@@ -557,6 +557,7 @@ BLK_CTRL_HSIOMIX    OWNER
+ BLK_CTRL_NETCMIX    OWNER
+ BLK_CTRL_NPUMIX     OWNER
+ BLK_CTRL_VPUMIX     OWNER
 +CAN_FD1             OWNER
  CAN_FD2             OWNER
  CAN_FD3             OWNER
- CAN_FD4             OWNER
-Index: imx-system-manager-2026q3/configs/mx95evk/config_bctrl.h
-===================================================================
---- imx-system-manager-2026q3.orig/configs/mx95evk/config_bctrl.h	2026-11-14 14:30:01.938889701 -0500
-+++ imx-system-manager-2026q3/configs/mx95evk/config_bctrl.h	2026-11-14 14:30:23.352817313 -0500
-@@ -61,13 +61,13 @@
+ CODA_ATU_PRIM       OWNER
+diff --git a/configs/mx937frdm/config_bctrl.h b/configs/mx937frdm/config_bctrl.h
+index ac5ac2f..f1a4d58 100644
+--- a/configs/mx937frdm/config_bctrl.h
++++ b/configs/mx937frdm/config_bctrl.h
+@@ -61,11 +61,11 @@
  #define SM_BCTRL_A_CONFIG \
      { \
          SM_CFG_W1(0x00000008U), 0x00001804U, \
@@ -53,40 +51,36 @@ Index: imx-system-manager-2026q3/configs/mx95evk/config_bctrl.h
 -        SM_CFG_W1(0x00000010U), 0x0000E56AU, \
 -        SM_CFG_W1(0x00000014U), 0x0000E56AU, \
 -        SM_CFG_W1(0x00000018U), 0x0000E56AU, \
--        SM_CFG_W1(0x0000001CU), 0x0000E56AU, \
--        SM_CFG_W1(0x00000020U), 0x0000E56AU, \
 -        SM_CFG_W1(0x00000024U), 0x00000291U, \
 +        SM_CFG_W1(0x0000000CU), 0x0000E56BU, \
 +        SM_CFG_W1(0x00000010U), 0x0000E56BU, \
 +        SM_CFG_W1(0x00000014U), 0x0000E56BU, \
 +        SM_CFG_W1(0x00000018U), 0x0000E56BU, \
-+        SM_CFG_W1(0x0000001CU), 0x0000E56BU, \
-+        SM_CFG_W1(0x00000020U), 0x0000E56BU, \
 +        SM_CFG_W1(0x00000024U), 0x00000290U, \
          SM_CFG_END \
      }
  
-Index: imx-system-manager-2026q3/configs/mx95evk/config_scmi.h
-===================================================================
---- imx-system-manager-2026q3.orig/configs/mx95evk/config_scmi.h	2026-11-14 14:30:01.938889701 -0500
-+++ imx-system-manager-2026q3/configs/mx95evk/config_scmi.h	2026-11-14 14:30:23.352877974 -0500
-@@ -66,7 +66,6 @@
+diff --git a/configs/mx937frdm/config_scmi.h b/configs/mx937frdm/config_scmi.h
+index e05ddfa..2f7b633 100644
+--- a/configs/mx937frdm/config_scmi.h
++++ b/configs/mx937frdm/config_scmi.h
+@@ -65,7 +65,6 @@
+         .domId = 4U, \
          .secure = 0U, \
-         .seenvId = 0U, \
          .buttonPerms[DEV_SM_BUTTON_0] = SM_SCMI_PERM_NOTIFY, \
 -        .clkPerms[DEV_SM_CLK_CAN1] = SM_SCMI_PERM_ALL, \
          .clkPerms[DEV_SM_CLK_LPTMR1] = SM_SCMI_PERM_ALL, \
          .clkPerms[DEV_SM_CLK_LPTMR2] = SM_SCMI_PERM_ALL, \
          .clkPerms[DEV_SM_CLK_LPUART3] = SM_SCMI_PERM_ALL, \
-@@ -77,7 +76,6 @@
-         .ctrlPerms[BRD_SM_CTRL_PCA2131] = SM_SCMI_PERM_ALL, \
+@@ -73,7 +72,6 @@
+         .cpuPerms[DEV_SM_CPU_M7P] = SM_SCMI_PERM_ALL, \
+         .ctrlPerms[BRD_SM_CTRL_BUTTON] = SM_SCMI_PERM_NOTIFY, \
          .ctrlPerms[BRD_SM_CTRL_TEST] = SM_SCMI_PERM_ALL, \
-         .ctrlPerms[BRD_SM_CTRL_TEST_A] = SM_SCMI_PERM_ALL, \
 -        .daisyPerms[DEV_SM_DAISY_CAN1_RX] = SM_SCMI_PERM_ALL, \
          .daisyPerms[DEV_SM_DAISY_LPTMR2_0] = SM_SCMI_PERM_ALL, \
          .daisyPerms[DEV_SM_DAISY_LPTMR2_1] = SM_SCMI_PERM_ALL, \
          .daisyPerms[DEV_SM_DAISY_LPTMR2_2] = SM_SCMI_PERM_ALL, \
-@@ -93,7 +91,6 @@
+@@ -88,7 +86,6 @@
          .lmmPerms[2] = SM_SCMI_PERM_ALL, \
          .pdPerms[DEV_SM_PD_M7] = SM_SCMI_PERM_ALL, \
          .perfPerms[DEV_SM_PERF_M7] = SM_SCMI_PERM_ALL, \
@@ -94,43 +88,43 @@ Index: imx-system-manager-2026q3/configs/mx95evk/config_scmi.h
          .perlpiPerms[DEV_SM_PERLPI_LPUART3] = SM_SCMI_PERM_ALL, \
          .perlpiPerms[DEV_SM_PERLPI_WDOG5] = SM_SCMI_PERM_ALL, \
          .pinPerms[DEV_SM_PIN_GPIO_IO14] = SM_SCMI_PERM_ALL, \
-@@ -178,6 +175,7 @@
-         .faultPerms[DEV_SM_FAULT_WDOG4] = SM_SCMI_PERM_ALL, \
+@@ -169,6 +166,7 @@
          .pdPerms[DEV_SM_PD_A55P] = SM_SCMI_PERM_ALL, \
          .perfPerms[DEV_SM_PERF_A55] = SM_SCMI_PERM_ALL, \
+         .perfPerms[DEV_SM_PERF_DRAM] = SM_SCMI_PERM_ALL, \
 +        .perlpiPerms[DEV_SM_PERLPI_CAN1] = SM_SCMI_PERM_ALL, \
          .perlpiPerms[DEV_SM_PERLPI_CAN2] = SM_SCMI_PERM_ALL, \
          .perlpiPerms[DEV_SM_PERLPI_CAN3] = SM_SCMI_PERM_ALL, \
-         .perlpiPerms[DEV_SM_PERLPI_CAN4] = SM_SCMI_PERM_ALL, \
-@@ -232,6 +230,7 @@
-         .clkPerms[DEV_SM_CLK_AUDIOPLL2] = SM_SCMI_PERM_ALL, \
-         .clkPerms[DEV_SM_CLK_AUDIOPLL2_VCO] = SM_SCMI_PERM_ALL, \
-         .clkPerms[DEV_SM_CLK_AUDIOXCVR] = SM_SCMI_PERM_ALL, \
+         .perlpiPerms[DEV_SM_PERLPI_GPIO2] = SM_SCMI_PERM_ALL, \
+@@ -227,6 +225,7 @@
+         .clkPerms[DEV_SM_CLK_CAMCSI1_CGC] = SM_SCMI_PERM_ALL, \
+         .clkPerms[DEV_SM_CLK_CAMISI_CGC] = SM_SCMI_PERM_ALL, \
+         .clkPerms[DEV_SM_CLK_CAMPHYCFG] = SM_SCMI_PERM_ALL, \
 +        .clkPerms[DEV_SM_CLK_CAN1] = SM_SCMI_PERM_ALL, \
          .clkPerms[DEV_SM_CLK_CAN2] = SM_SCMI_PERM_ALL, \
          .clkPerms[DEV_SM_CLK_CAN3] = SM_SCMI_PERM_ALL, \
-         .clkPerms[DEV_SM_CLK_CAN4] = SM_SCMI_PERM_ALL, \
-@@ -319,6 +318,7 @@
+         .clkPerms[DEV_SM_CLK_CCMCKO1] = SM_SCMI_PERM_ALL, \
+@@ -320,6 +319,7 @@
          .ctrlPerms[DEV_SM_CTRL_SAI3_MCLK] = SM_SCMI_PERM_ALL, \
          .ctrlPerms[DEV_SM_CTRL_SAI4_MCLK] = SM_SCMI_PERM_ALL, \
          .ctrlPerms[DEV_SM_CTRL_SAI5_MCLK] = SM_SCMI_PERM_ALL, \
 +        .daisyPerms[DEV_SM_DAISY_CAN1_RX] = SM_SCMI_PERM_ALL, \
          .daisyPerms[DEV_SM_DAISY_CAN2_RX] = SM_SCMI_PERM_ALL, \
          .daisyPerms[DEV_SM_DAISY_CAN3_RX] = SM_SCMI_PERM_ALL, \
-         .daisyPerms[DEV_SM_DAISY_CAN4_RX] = SM_SCMI_PERM_ALL, \
-@@ -459,6 +459,7 @@
+         .daisyPerms[DEV_SM_DAISY_EXT1_CLK] = SM_SCMI_PERM_ALL, \
+@@ -464,6 +464,7 @@
          .perfPerms[DEV_SM_PERF_GPU] = SM_SCMI_PERM_ALL, \
          .perfPerms[DEV_SM_PERF_NPU] = SM_SCMI_PERM_ALL, \
          .perfPerms[DEV_SM_PERF_VPU] = SM_SCMI_PERM_ALL, \
 +        .perlpiPerms[DEV_SM_PERLPI_CAN1] = SM_SCMI_PERM_ALL, \
          .perlpiPerms[DEV_SM_PERLPI_CAN2] = SM_SCMI_PERM_ALL, \
          .perlpiPerms[DEV_SM_PERLPI_CAN3] = SM_SCMI_PERM_ALL, \
-         .perlpiPerms[DEV_SM_PERLPI_CAN4] = SM_SCMI_PERM_ALL, \
-Index: imx-system-manager-2026q3/configs/mx95evk/config_trdc.h
-===================================================================
---- imx-system-manager-2026q3.orig/configs/mx95evk/config_trdc.h	2026-11-14 14:30:01.938889701 -0500
-+++ imx-system-manager-2026q3/configs/mx95evk/config_trdc.h	2026-11-14 14:30:23.352978270 -0500
-@@ -124,7 +124,7 @@
+         .perlpiPerms[DEV_SM_PERLPI_GPIO2] = SM_SCMI_PERM_ALL, \
+diff --git a/configs/mx937frdm/config_trdc.h b/configs/mx937frdm/config_trdc.h
+index 3579034..b7becdf 100644
+--- a/configs/mx937frdm/config_trdc.h
++++ b/configs/mx937frdm/config_trdc.h
+@@ -125,7 +125,7 @@
          SM_CFG_W1(0x00010650U), 0x09000309U, \
          SM_CFG_W1(0x00010654U), 0x0000C900U, \
          SM_CFG_W1(0x00010658U), 0x99909900U, \
@@ -139,12 +133,14 @@ Index: imx-system-manager-2026q3/configs/mx95evk/config_trdc.h
          SM_CFG_W1(0x00010668U), 0x00009900U, \
          SM_CFG_W1(0x0001066cU), 0x90909000U, \
          SM_CFG_W1(0x00010670U), 0x00009000U, \
-@@ -132,7 +132,7 @@
+@@ -133,7 +133,6 @@
          SM_CFG_Z1(0x00010850U), \
          SM_CFG_W1(0x00010854U), 0x9000C000U, \
          SM_CFG_W1(0x00010858U), 0x00000099U, \
 -        SM_CFG_W1(0x0001085cU), 0x00000900U, \
-+        SM_CFG_W1(0x0001085cU), 0x00000000U, \
          SM_CFG_W1(0x00010870U), 0x00000090U, \
          SM_CFG_W1(0x00010874U), 0x00000999U, \
          SM_CFG_W1(0x00010980U), 0x900000C0U, \
+-- 
+2.56.1
+
