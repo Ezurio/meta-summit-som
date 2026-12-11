@@ -15,6 +15,11 @@ include ${@bb.utils.contains('BBFILE_COLLECTIONS', 'summit-radio', 'conf/machine
 MACHINE_FEATURES = "pci usbgadget usbhost alsa rtc optee screen touchscreen wifi bluetooth camera"
 MACHINE_FEATURES:append:use-nxp-bsp = " dpdk"
 
+# meta-imx switches mx95 to its own qemu(-native) fork, which only adds Xen and
+# vhost-user support. Using it without Xen rebuilds everything that depends on
+# qemu-native (systemd, ...) when switching SoCs, so keep it only for Xen machines.
+QEMUVERSION:mx95-nxp-bsp = "${@bb.utils.contains('MACHINE_FEATURES', 'xen', '10.2.5.imx', '10.2.0', d)}"
+
 SOC_DEFAULT_IMAGE_FSTYPES = ""
 
 IMAGE_BOOT_FILES = "uboot.env"
