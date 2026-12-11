@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Disable the on-board Wi-Fi SDIO and Bluetooth UART interfaces
+ *
+ * Copyright (C) 2026 Ezurio LLC
+ */
+
+/dts-v1/;
+/plugin/;
+
+&usdhc3 {
+	status = "disabled";
+};
+
+&lpuart6 {
+	status = "disabled";
+};

@@ -1,0 +1,18 @@
+#include "nitrogen-imx937-smarc-csi0.dtsi"
+
+&cam_csi0_ep {
+	data-lanes = <1 2 3 4>;
+};
+
+&mipi_csi0_in_ep {
+	data-lanes = <1 2 3 4>;
+};
+
+&dphy_rx_0 {
+	reg = <0x0 0x10>, <0x100 0x10>;
+	clocks = <&scmi_clk IMX952_CLK_CAMPHYCFG>,
+			<&scmi_clk IMX952_CLK_CGC_CAMCSI0>,
+			<&scmi_clk IMX952_CLK_CGC_CAMCSI1>;
+	clock-names = "phy_cfg", "csi0", "csi1";
+	fsl,csis = <&mipi_csi_0>, <&mipi_csi_1>;
+};
