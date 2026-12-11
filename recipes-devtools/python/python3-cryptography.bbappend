@@ -2,6 +2,10 @@
 # OpenEmbedded-Core recipe unchanged and provide the newer native source here.
 FILESEXTRAPATHS:prepend := "${THISDIR}/python3-cryptography:"
 
+# The CVE-2026-69247.patch in this directory shadows the OE-Core one of the
+# same name: it is rebased for 48.0.1 (test hunks dropped, they only apply to
+# 46.0.7). CVE-2026-69248/69249 still apply from OE-Core.
+
 PV = "48.0.1"
 SRC_URI[sha256sum] = "266f4ee051abb2f725b74ef8072b521ce1feacf685a3364fa6a6b45548db791a"
 

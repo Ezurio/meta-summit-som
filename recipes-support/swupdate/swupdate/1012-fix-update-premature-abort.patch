@@ -8,14 +8,19 @@ Upstream-Status: Inappropriate No time for upstreaming
 ---
 --- a/ipc/network_ipc-if.c
 +++ b/ipc/network_ipc-if.c
-@@ -192,9 +192,7 @@ int ipc_send_data(int connfd, swupdate_request *rq)
- 		rq->wr(&pbuf, &size);
- 		if (size) {
- 			if (swupdate_image_write(pbuf, size) != size) {
--				perror("swupdate_image_write failed");
--				swupdate_result = FAILURE;
--				goto out;
-+				break;
- 			}
- 		}
- 		/* Consume progress events so that the pipe does not get full
+@@ -222,11 +222,10 @@
+ 							   size - buf_offset);
+ 				if (ret < 0 && errno != EAGAIN) {
+ 					perror("swupdate_image_write failed");
+-					/*
+-					 * The daemon probably aborted and closed the socket:
+-					 * fetch its progress and status messages to report the cause.
+-					 */
+-					early_status = FAILURE;
++					/*
++					 * Do not fail early: wait for the final status from the
++					 * daemon so that its recovery mechanisms can handle the error.
++					 */
+ 					break;
+ 				} else if (ret > 0) {
+ 					buf_offset += ret;

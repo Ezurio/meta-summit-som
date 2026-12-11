@@ -17,7 +17,7 @@ Upstream-Status: Inappropriate [distro-specific logging behavior]
 ---
 --- a/core/swupdate.c
 +++ b/core/swupdate.c
-@@ -950,6 +950,17 @@
+@@ -1028,6 +1028,17 @@
  	}
  
  	/*
@@ -35,7 +35,7 @@ Upstream-Status: Inappropriate [distro-specific logging behavior]
  	 * Parameters are parsed: now performs plausibility
  	 * tests before starting processes and threads
  	 */
-@@ -1082,11 +1093,6 @@
+@@ -1175,11 +1186,6 @@
  		INFO("Running on %s Revision %s", swcfg.hw.boardname, swcfg.hw.revision);
  
  	print_registered_handlers(true);
@@ -45,5 +45,5 @@ Upstream-Status: Inappropriate [distro-specific logging behavior]
 -		}
 -	}
  
- 	if (opt_e) {
- 		if (parse_image_selector(software_select, &swcfg)) {
+ 	check_tmpdir();
+ 
