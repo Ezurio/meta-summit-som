@@ -6,7 +6,7 @@ HOMEPAGE = "https://github.com/nxp-mcuxpresso/spsdk"
 LICENSE = "BSD-3-Clause"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=863e3c0c79e2589ac9d16c3918e115d1"
 
-SRC_URI[sha256sum] = "fd31fc92cbd9b186d5c6f3c8a66513a2485bf6da08feabfb26f629841586f58a"
+SRC_URI[sha256sum] = "d38481d2fe4d072d431279a5f9580b388683632c31e18d71b866bab10c3b8d95"
 SRC_URI += " \
     file://0002-ignore-import-errors.patch \
     file://spsdk_ahab_sign.py \
@@ -26,7 +26,7 @@ inherit pypi python_setuptools_build_meta native
 # Runtime dependencies (libusbsio and libuuu are provided as stubs via patches;
 # ruamel.yaml.clib is an optional C-accelerator omitted as ruamel.yaml falls back
 # to its pure-Python implementation automatically;
-# rich is listed in requirements.txt but is not imported anywhere in spsdk 3.13.0).
+# rich is listed in requirements.txt but is not imported anywhere in spsdk 3.14.1).
 DEPENDS += "\
     python3-asn1crypto-native \
     python3-bincopy-native \
@@ -46,6 +46,7 @@ DEPENDS += "\
     python3-platformdirs-native \
     python3-prettytable-native \
     python3-pyasn1-native \
+    python3-pyjson5-native \
     python3-pyserial-native \
     python3-pyyaml-native \
     python3-requests-native \

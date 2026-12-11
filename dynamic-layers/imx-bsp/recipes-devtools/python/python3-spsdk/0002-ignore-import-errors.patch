@@ -114,8 +114,8 @@ Upstream-Status: Inappropriate [Yocto native integration adjustments]
              Filters the list of available LIBUSBSIO ports using the specified filter string which can
 --- a/spsdk/utils/nxpdevscan.py
 +++ b/spsdk/utils/nxpdevscan.py
-@@ -18,7 +18,10 @@
- import struct
+@@ -20,7 +20,10 @@
+ from collections.abc import Callable, Sequence
  from typing import Any
  
 -from libusbsio import LIBUSBSIO_Exception, usbsio

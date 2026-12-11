@@ -4,7 +4,7 @@ LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=96e6ceb9fdbb835a67d769806fc98f9b"
 
 
-SRC_URI[sha256sum] = "4f10ff1257bacfd1781f22e85bd2b8d43ad1b49f3b6aafd7906671cadedd464"
+SRC_URI[sha256sum] = "333d1bd95a4cf81034b187b96077db46d7e501a2e4eb3ccad10e3d842ea92b8b"
 
 inherit pypi setuptools3
 
