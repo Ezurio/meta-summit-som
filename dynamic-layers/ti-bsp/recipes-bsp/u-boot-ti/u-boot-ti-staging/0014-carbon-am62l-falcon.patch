@@ -9,9 +9,12 @@ kernel UBI volume of the NAND (carbon_am62l_falcon_defconfig).
 
 Port the pieces of the Summit U-Boot falcon boot the TI tree lacks:
 
-- SPL_LOAD_FIT_OVERLAY_CONF: apply the DT overlays of the conf variable
+- SPL_LOAD_FIT_OVERLAY_CONF: select the base configuration and apply the
+  DT overlays named by the conf variable (#conf-dtb#conf-overlay...)
   from the saved environment, which the SPL reads from the FAT file or
-  the two redundant NAND copies, taking the newer valid one
+  the two redundant NAND copies, taking the newer valid one. A base that
+  is not in the FIT falls back to the FIT default, without the overlays,
+  as bootm ${loadaddr}${conf} || bootm ${loadaddr} does
 - LZ4 and LZO decompression of the kernel in spl_load_simple_fit()
 - spl_mmc_fs_os_partition(): select the kernel partition of the boot side
 - SPL_UBI_LOAD_KERNEL_FIT: load the FIT of the boot side from its static
@@ -35,24 +38,24 @@ Upstream-Status: Inappropriate [Summit specific boot flow]
 ---
  .../dts/k3-am62l-carbon-minimal-u-boot.dtsi   |   9 +
  arch/arm/mach-k3/common.c                     |   3 +-
- board/summit/carbon-am62l/Kconfig             |  88 ++++++
+ board/summit/carbon-am62l/Kconfig             |  90 ++++++
  board/summit/carbon-am62l/Makefile            |   2 +
  board/summit/carbon-am62l/carbon-am62l.c      |   3 +
  board/summit/common/common.h                  |  27 ++
  board/summit/common/falcon-common.c           | 203 +++++++++++++
- board/summit/common/falcon-overlays.c         | 269 ++++++++++++++++++
+ board/summit/common/falcon-overlays.c         | 286 ++++++++++++++++++
  boot/Kconfig                                  |  10 +
  common/spl/Kconfig                            |  39 ++-
- common/spl/spl_fit.c                          | 110 ++++++-
+ common/spl/spl_fit.c                          | 115 ++++++-
  common/spl/spl_mmc.c                          |  11 +
  common/spl/spl_ubi.c                          |  87 ++++++
  configs/carbon_am62l_emmc_falcon_defconfig    |   6 +
  configs/carbon_am62l_falcon.config            |  34 +++
  configs/carbon_am62l_falcon_defconfig         |  24 ++
  drivers/mtd/ubispl/ubispl.c                   |  78 ++++-
- include/spl.h                                 |   3 +-
+ include/spl.h                                 |  15 +-
  include/ubispl.h                              |   8 +
- 19 files changed, 996 insertions(+), 18 deletions(-)
+ 19 files changed, 1031 insertions(+), 19 deletions(-)
  create mode 100644 board/summit/common/falcon-common.c
  create mode 100644 board/summit/common/falcon-overlays.c
  create mode 100644 configs/carbon_am62l_emmc_falcon_defconfig
@@ -60,7 +63,7 @@ Upstream-Status: Inappropriate [Summit specific boot flow]
  create mode 100644 configs/carbon_am62l_falcon_defconfig
 
 diff --git a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
-index d51aa7ec42d..436ad7fb8d5 100644
+index 6440574d3a2..25232ae1b0e 100644
 --- a/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 +++ b/arch/arm/dts/k3-am62l-carbon-minimal-u-boot.dtsi
 @@ -77,6 +77,15 @@
@@ -94,10 +97,10 @@ index cb67e2f8bf4..481f9cf6a55 100644
  
  		if (ret)
 diff --git a/board/summit/carbon-am62l/Kconfig b/board/summit/carbon-am62l/Kconfig
-index f4b157cea5e..b6107bb7a9c 100644
+index f4b157cea5e..222ec510cc5 100644
 --- a/board/summit/carbon-am62l/Kconfig
 +++ b/board/summit/carbon-am62l/Kconfig
-@@ -85,4 +85,92 @@ config SPL_SUMMIT_LOAD_AUTH_FIT
+@@ -85,4 +85,94 @@ config SPL_SUMMIT_LOAD_AUTH_FIT
  	  encryption extensions, in place. A FIT with no certificate is
  	  loaded as it is.
  
@@ -130,11 +133,13 @@ index f4b157cea5e..b6107bb7a9c 100644
 +	  environment of the boot partition of the eMMC, or with
 +	  SPL_SUMMIT_FALCON_ENV_NAND the raw environment of the NAND.
 +
-+	  The first name is the base configuration, which the SPL selects its
-+	  own way, the others are the overlays applied over its DT. Their
-+	  signature is verified with the one of the base configuration, and one
-+	  that is not in the FIT is skipped. With no conf variable, or no saved
-+	  environment, no overlay is applied.
++	  The first name selects the base configuration, and the others are
++	  the overlays applied over its DT. Their signatures are verified
++	  with the one of the base configuration, and an overlay configuration
++	  that is not in the FIT is skipped. If the named base is not in the
++	  FIT, the SPL uses the FIT default without the saved overlays. With no
++	  conf variable, or no saved environment, the SPL selects the base
++	  configuration as usual and applies no additional overlays.
 +
 +	  Each overlay takes SPL_LOAD_FIT_APPLY_OVERLAY_BUF_SZ of the heap of
 +	  the SPL, which does not free it.
@@ -468,10 +473,10 @@ index 00000000000..0597f812f5c
 +}
 diff --git a/board/summit/common/falcon-overlays.c b/board/summit/common/falcon-overlays.c
 new file mode 100644
-index 00000000000..49339fba83f
+index 00000000000..7464a394e48
 --- /dev/null
 +++ b/board/summit/common/falcon-overlays.c
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,286 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Falcon boot: the DT overlays U-Boot proper would apply with
@@ -485,13 +490,15 @@ index 00000000000..49339fba83f
 + * as env_check_redund() does. It goes on without overlays if there is no valid
 + * environment or conf.
 + *
-+ * The SPL calls board_spl_fit_overlay_conf() for the names of the
-+ * configurations with the overlays, see spl_fit_get_conf_overlay().
++ * The SPL calls board_spl_fit_find_config() and board_spl_fit_overlay_conf()
++ * for the base and overlay configurations.
 + *
 + * Copyright (C) 2026 Ezurio
 + */
 +#include <blk.h>
++#include <errno.h>
 +#include <fat.h>
++#include <image.h>
 +#include <malloc.h>
 +#include <mmc.h>
 +#include <spl.h>
@@ -533,11 +540,10 @@ index 00000000000..49339fba83f
 +};
 +
 +/*
-+ * The names of the conf variable, each NUL terminated, the base configuration
-+ * first, then the overlays. Allocated if there is a conf, NULL otherwise.
++ * The value of the conf variable without its first "#", "conf-<dtb>#conf-<overlay>".
++ * NULL if there is none, or when the base configuration is not in the FIT.
 + */
 +static char *conf;
-+static int conf_len;
 +static bool conf_loaded;
 +
 +/* The first of the entries "name=value" of the environment that is name */
@@ -691,58 +697,74 @@ index 00000000000..49339fba83f
 +			ENV_SIZE - ENV_HDR_SIZE, name);
 +}
 +
++/* Keep a copy of the conf variable of the saved environment, once */
 +static void load_conf(void)
 +{
 +	const char *val;
-+	size_t len;
-+	char *p;
 +
 +	conf_loaded = true;
 +
 +	val = summit_falcon_env_get("conf");
-+	if (!val)
-+		return;
 +
-+	if (*val == '#')
++	/* The value starts with the "#" of the base configuration */
++	if (val && *val == '#')
 +		val++;
 +
-+	len = strlen(val) + 1;
-+	conf = malloc(len);
-+	if (!conf) {
-+		printf("Falcon: out of memory\n");
-+		return;
++	if (val && *val) {
++		conf = strdup(val);
++		if (!conf)
++			printf("Falcon: out of memory\n");
 +	}
-+
-+	/* "#conf-a#conf-b" to "conf-a\0conf-b\0" */
-+	memcpy(conf, val, len);
-+	for (p = conf; *p; p++) {
-+		if (*p == '#')
-+			*p = '\0';
-+	}
-+	conf_len = len;
 +}
 +
-+const char *board_spl_fit_overlay_conf(int n)
++/*
++ * The n-th name of the conf variable, 0 is the base configuration. It is not
++ * terminated, it goes on with the next names after a "#", which is what
++ * fit_conf_get_node() takes.
++ */
++static const char *conf_entry(int n)
 +{
-+	const char *p, *end;
++	const char *p;
 +
 +	if (!conf_loaded)
 +		load_conf();
 +
-+	if (!conf)
-+		return NULL;
-+
 +	p = conf;
-+	end = conf + conf_len;
++	for (; p && n > 0; n--) {
++		p = strchr(p, '#');
++		if (p)
++			p++;
++	}
 +
-+	/* The first name is the base configuration, not an overlay */
-+	for (n++; n > 0 && p < end; n--)
-+		p += strlen(p) + 1;
++	return p;
++}
 +
-+	return p < end && *p ? p : NULL;
++int board_spl_fit_find_config(const void *fit)
++{
++	const char *name = conf_entry(0);
++	int node;
++
++	if (!name)
++		return -ENOSYS;
++
++	node = fit_conf_get_node(fit, name);
++	if (node >= 0)
++		return node;
++
++	/* Like "bootm ${loadaddr}${conf} || bootm ${loadaddr}", without overlays */
++	printf("Falcon: no FIT configuration %s, using the default\n", name);
++	free(conf);
++	conf = NULL;
++
++	return fit_conf_get_node(fit, NULL);
++}
++
++const char *board_spl_fit_overlay_conf(int n)
++{
++	return conf_entry(n + 1);
 +}
 diff --git a/boot/Kconfig b/boot/Kconfig
-index 592936bcf1c..7361004f784 100644
+index 592936bcf1c..86531f3ff58 100644
 --- a/boot/Kconfig
 +++ b/boot/Kconfig
 @@ -294,6 +294,16 @@ config SPL_LOAD_FIT_APPLY_OVERLAY
@@ -753,11 +775,11 @@ index 592936bcf1c..7361004f784 100644
 +	bool "Let the board name more DT overlays of the FIT to apply in the SPL"
 +	depends on SPL_LOAD_FIT_APPLY_OVERLAY
 +	help
-+	  Besides the images of the 'fdt' property of the selected
-+	  configuration, the SPL applies the overlays of other configurations of
-+	  the FIT, whose names board_spl_fit_overlay_conf() returns, as
-+	  "bootm addr#conf#conf-overlay" does. Each configuration is verified
-+	  like the selected one.
++	  A board can select the base configuration with
++	  board_spl_fit_find_config() and name additional configurations whose
++	  'fdt' images are overlays with board_spl_fit_overlay_conf(), as in
++	  "bootm addr#conf#conf-overlay". Boards without a base override keep
++	  normal FIT selection. The SPL verifies each configuration as usual.
 +
  config SPL_LOAD_FIT_APPLY_OVERLAY_BUF_SZ
  	depends on SPL_LOAD_FIT_APPLY_OVERLAY
@@ -839,7 +861,7 @@ index 380ea040360..d76a7d797d3 100644
  	int "id of kernel args volume"
  	depends on SPL_OS_BOOT_ARGS
 diff --git a/common/spl/spl_fit.c b/common/spl/spl_fit.c
-index 6c326324a31..e112d428769 100644
+index 6c326324a31..a44118a2e80 100644
 --- a/common/spl/spl_fit.c
 +++ b/common/spl/spl_fit.c
 @@ -17,6 +17,8 @@
@@ -851,7 +873,19 @@ index 6c326324a31..e112d428769 100644
  #include <linux/printk.h>
  
  DECLARE_GLOBAL_DATA_PTR;
-@@ -300,7 +302,8 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
+@@ -33,6 +35,11 @@ __weak ulong board_spl_fit_size_align(ulong size)
+ 	return size;
+ }
+ 
++__weak int board_spl_fit_find_config(const void *fit)
++{
++	return -ENOSYS;
++}
++
+ __weak void board_fit_authenticated_image(const void *fit, int node,
+ 					  void **p_image, size_t *p_size)
+ {
+@@ -300,7 +307,8 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
  								    offset);
  
  		if (spl_decompression_enabled() &&
@@ -861,7 +895,7 @@ index 6c326324a31..e112d428769 100644
  			/*
  			 * An authenticated FIT is in memory, at or just above
  			 * the load address: copying the compressed data there
-@@ -371,7 +374,23 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
+@@ -371,7 +379,23 @@ static int load_simple_fit(struct spl_load_info *info, ulong fit_offset,
  			return -EIO;
  		}
  		length = loadEnd - CONFIG_SYS_LOAD_ADDR;
@@ -886,7 +920,7 @@ index 6c326324a31..e112d428769 100644
  		memmove(load_ptr, src, length);
  	}
  
-@@ -411,6 +430,71 @@ __weak int board_spl_fit_append_fdt_skip(const char *name)
+@@ -411,6 +435,67 @@ __weak int board_spl_fit_append_fdt_skip(const char *name)
  	return 0;	/* Do not skip */
  }
  
@@ -909,7 +943,8 @@ index 6c326324a31..e112d428769 100644
 + * the ones of the 'fdt' property of the selected configuration. It is the
 + * "#conf-overlay" part of the bootm argument, after the base configuration.
 + *
-+ * Return:	The name, or NULL when there are no more.
++ * Return:	The name, which may be followed by "#" and more names as in the
++ *		bootm argument, or NULL when there are no more.
 + */
 +__weak const char *board_spl_fit_overlay_conf(int n)
 +{
@@ -930,16 +965,11 @@ index 6c326324a31..e112d428769 100644
 +{
 +	struct spl_fit_info octx = *ctx;
 +	const char *conf = board_spl_fit_overlay_conf(n);
-+	int confs;
 +
 +	if (!conf)
 +		return -E2BIG;
 +
-+	confs = fdt_parent_offset(ctx->fit, ctx->conf_node);
-+	if (confs < 0)
-+		return -ENOENT;
-+
-+	octx.conf_node = fdt_subnode_offset(ctx->fit, confs, conf);
++	octx.conf_node = fit_conf_get_node(ctx->fit, conf);
 +	if (octx.conf_node < 0) {
 +		printf("No overlay configuration %s\n", conf);
 +		return -ENOENT;
@@ -958,7 +988,7 @@ index 6c326324a31..e112d428769 100644
  static int spl_fit_append_fdt(struct spl_image_info *spl_image,
  			      struct spl_load_info *info, ulong offset,
  			      const struct spl_fit_info *ctx)
-@@ -459,10 +543,30 @@ static int spl_fit_append_fdt(struct spl_image_info *spl_image,
+@@ -459,10 +544,30 @@ static int spl_fit_append_fdt(struct spl_image_info *spl_image,
  #if CONFIG_IS_ENABLED(LOAD_FIT_APPLY_OVERLAY)
  		void *tmpbuffer = NULL;
  
@@ -990,6 +1020,17 @@ index 6c326324a31..e112d428769 100644
  			if (ret == -E2BIG) {
  				debug("%s: No additional FDT node\n", __func__);
  				ret = 0;
+@@ -800,7 +905,9 @@ static int spl_simple_fit_read(struct spl_fit_info *ctx,
+ static int spl_simple_fit_parse(struct spl_fit_info *ctx, bool verify)
+ {
+ 	/* Find the correct subnode under "/configurations" */
+-	ctx->conf_node = fit_find_config_node(ctx->fit);
++	ctx->conf_node = board_spl_fit_find_config(ctx->fit);
++	if (ctx->conf_node == -ENOSYS)
++		ctx->conf_node = fit_find_config_node(ctx->fit);
+ 	if (ctx->conf_node < 0)
+ 		return -EINVAL;
+ 
 diff --git a/common/spl/spl_mmc.c b/common/spl/spl_mmc.c
 index d8ce3a84614..1e103e048e5 100644
 --- a/common/spl/spl_mmc.c
@@ -1391,10 +1432,29 @@ index 0143caa051d..0404bcde874 100644
  					break;
  				}
 diff --git a/include/spl.h b/include/spl.h
-index 499ce7d6fa4..e642a6a42c9 100644
+index 499ce7d6fa4..b3baed44960 100644
 --- a/include/spl.h
 +++ b/include/spl.h
-@@ -1202,7 +1202,8 @@ int spl_load_fit_image(struct spl_image_info *spl_image,
+@@ -1182,6 +1182,18 @@ struct legacy_img_hdr *spl_get_load_buffer(ssize_t offset, size_t size);
+  */
+ int board_spl_fit_append_fdt_skip(const char *name);
+ 
++/**
++ * board_spl_fit_find_config(): select the base configuration of a FIT
++ * @fit:	The FIT
++ *
++ * A board function that selects the base configuration, the first one of the
++ * bootm argument, in place of fit_find_config_node().
++ *
++ * Return:	The offset of the configuration node, -ENOSYS to select it the
++ *		usual way, or another negative error to fail.
++ */
++int board_spl_fit_find_config(const void *fit);
++
+ void board_boot_order(u32 *spl_boot_list);
+ void spl_save_restore_data(void);
+ 
+@@ -1202,7 +1214,8 @@ int spl_load_fit_image(struct spl_image_info *spl_image,
   */
  static inline bool spl_decompression_enabled(void)
  {
