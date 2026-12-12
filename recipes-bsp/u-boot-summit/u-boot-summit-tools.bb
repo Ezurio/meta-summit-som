@@ -36,3 +36,30 @@ FILES:${PN}-mkimage:remove = "${bindir}/uboot-dumpimage ${bindir}/dumpimage"
 FILES:${PN}-dumpimage = "${bindir}/uboot-dumpimage ${bindir}/dumpimage"
 RPROVIDES:${PN}-dumpimage += " ${MLPREFIX}u-boot-dumpimage"
 RDEPENDS:${PN} += "${PN}-dumpimage"
+
+# EFI capsule updates are not used: skip mkeficapsule, its only gnutls user.
+# PROVIDES stays so recipes that DEPEND on u-boot-mkeficapsule-native still parse.
+DEPENDS:remove = "gnutls"
+SED_CONFIG_EFI:append = ' -e "s/CONFIG_TOOLS_MKEFICAPSULE=.*/# CONFIG_TOOLS_MKEFICAPSULE is not set/"'
+PACKAGES:remove = "${PN}-mkeficapsule"
+RDEPENDS:${PN}:remove = "${PN}-mkeficapsule"
+
+do_install () {
+	install -d ${D}${bindir}
+
+	# mkimage
+	install -m 0755 tools/mkimage ${D}${bindir}/uboot-mkimage
+	ln -sf uboot-mkimage ${D}${bindir}/mkimage
+
+	# mkenvimage
+	install -m 0755 tools/mkenvimage ${D}${bindir}/uboot-mkenvimage
+	ln -sf uboot-mkenvimage ${D}${bindir}/mkenvimage
+
+	# dumpimage
+	install -m 0755 tools/dumpimage ${D}${bindir}/uboot-dumpimage
+	ln -sf uboot-dumpimage ${D}${bindir}/dumpimage
+
+	# fit_check_sign
+	install -m 0755 tools/fit_check_sign ${D}${bindir}/uboot-fit_check_sign
+	ln -sf uboot-fit_check_sign ${D}${bindir}/fit_check_sign
+}

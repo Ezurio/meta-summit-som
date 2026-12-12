@@ -58,3 +58,6 @@ inherit ${@oe.utils.ifelse( \
 
 require recipes-bsp/u-boot-summit/u-boot-summit-env.inc
 require recipes-bsp/u-boot-summit/u-boot-summit-k3-rom-auth.inc
+
+# EFI capsule updates are not used, so mkeficapsule (gnutls) is not needed
+DEPENDS:remove:summitsom = "gnutls-native"

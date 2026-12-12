@@ -7,6 +7,9 @@ CVE_VERSION = "${SUMMIT_UBOOT_CVE_VERSION}"
 
 SUMMARY = "Summit U-Boot for TI devices"
 
+# EFI capsule updates are not used, so mkeficapsule (gnutls) is not needed
+DEPENDS:remove = "gnutls-native"
+
 UBOOT_GIT_URI = "${SUMMIT_EXTERNAL_GIT_URI}/u-boot-som.git"
 UBOOT_GIT_URI:summit-internal = "${SUMMIT_INTERNAL_GIT_URI}/cp_linux-u-boot-som60.git"
 
