@@ -5,9 +5,6 @@
 # partition of the eMMC, or the kernel UBI volume of the NAND. U-Boot is still
 # built and in the images, the SPL never starts it.
 
-# There is no boot script to set the command line, the SPL gets it from the DT
-FIT_DTB_BOOTARGS_FILE = "${IMGDEPLOYDIR}/${IMAGE_ROOTFS_VERITY_NAME}.bootargs"
-
 # The SPL, its stack and its heap are in the DRAM up to 0x85000000, which is
 # where meta-ti's default load address of the kernel, 0x82400000, is. This is
 # past them and 2MiB aligned, and the kernel ends below 0x8a000000, where the

@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Krasnovskiy <boris.krasnovskiy@ezurio.com>
+Date: Sun, 13 Dec 2026 15:01:05 -0500
+Subject: [PATCH] carbon-am62l: take the kernel command line from
+ /chosen/bootargs
+
+The falcon SPL boots the kernel with the command line in /chosen/bootargs
+of the DTB of the kernel FIT. Do the same in U-Boot, instead of having the
+boot script of the FIT set bootargs.
+
+board_fdt_chosen_bootargs() expands the ${variables} of the command line,
+the bootargs of the environment if it has them, the one of the DT
+otherwise, and appends bootargs_extra. common.env sets rootdev, and the
+UBI, fips, fips_wifi and regdomain arguments in bootargs_extra, and sources
+the FIT only to let an optional script change them.
+
+PROD-92118
+---
+ board/summit/carbon-am62l/Makefile |  3 +++
+ board/summit/common/bootargs.c     | 41 ++++++++++++++++++++++++++++++
+ include/env/summit/common.env      | 28 ++++++++++++--------
+ 3 files changed, 62 insertions(+), 10 deletions(-)
+ create mode 100644 board/summit/common/bootargs.c
+
+diff --git a/board/summit/carbon-am62l/Makefile b/board/summit/carbon-am62l/Makefile
+index ccfba06f..e4c10ed7 100644
+--- a/board/summit/carbon-am62l/Makefile
++++ b/board/summit/carbon-am62l/Makefile
+@@ -6,6 +6,9 @@
+ obj-y	+= carbon-am62l.o ../common/k3-common.o
+ obj-$(CONFIG_$(PHASE_)NVMEM) += ../common/eeprom-common.o
+ obj-$(CONFIG_$(PHASE_)OS_BOOT) += ../common/falcon-common.o
++ifndef CONFIG_XPL_BUILD
++obj-$(CONFIG_OF_LIBFDT) += ../common/bootargs.o
++endif
+ obj-$(CONFIG_$(PHASE_)SUMMIT_FALCON_OVERLAYS) += ../common/falcon-overlays.o
+ obj-$(CONFIG_$(PHASE_)SUMMIT_SDIO_PNP) += ../common/sdio-pnp.o
+ obj-$(CONFIG_$(PHASE_)SUMMIT_LOAD_AUTH_FIT) += ../common/spl-fit-blob.o
+diff --git a/board/summit/common/bootargs.c b/board/summit/common/bootargs.c
+new file mode 100644
+index 00000000..d0bc7207
+--- /dev/null
++++ b/board/summit/common/bootargs.c
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * The kernel command line of the kernel FIT is in /chosen/bootargs of its
++ * DTBs, the same for the falcon SPL and for U-Boot proper. It has ${variables}
++ * for what depends on the media the kernel was loaded from (rootdev and
++ * bootside), which common.env sets in the environment.
++ *
++ * Copyright (C) 2026 Ezurio
++ */
++#include <cli.h>
++#include <env.h>
++#include <fdt_support.h>
++#include <linux/sizes.h>
++
++/*
++ * The command line for /chosen/bootargs: the bootargs of the environment if
++ * it has them (the ramdisk boots), the one of the DT otherwise, with its
++ * ${variables} expanded as CONFIG_BOOTARGS_SUBST does, then the bootargs_extra
++ * of the environment.
++ */
++const char *board_fdt_chosen_bootargs(const struct fdt_property *fdt_ba)
++{
++	static char buf[SZ_2K];
++	const char *src = env_get("bootargs");
++	const char *extra = env_get("bootargs_extra");
++	int len;
++
++	if (!src && fdt_ba)
++		src = fdt_ba->data;
++	if (!src)
++		return NULL;
++
++	if (cli_simple_process_macros(src, buf, sizeof(buf)))
++		return src;
++
++	len = strlen(buf);
++	if (extra && *extra && len + 1 + strlen(extra) < sizeof(buf))
++		sprintf(buf + len, " %s", extra);
++
++	return buf;
++}
+diff --git a/include/env/summit/common.env b/include/env/summit/common.env
+index 06ed9b8c..1ef50789 100644
+--- a/include/env/summit/common.env
++++ b/include/env/summit/common.env
+@@ -12,6 +12,11 @@ falcon_image_file=kernel.itb
+ #if defined(CONFIG_CMD_DFU) && defined(CONFIG_DFU_RAM)
+ dfu_alt_info_ram=u-boot.img ram CONFIG_SPL_LOAD_FIT_ADDRESS 0x400000
+ #endif
++#if defined(CONFIG_SUMMIT_KERNEL_ROM_AUTH) && defined(CONFIG_ARCH_K3)
++authimage=auth_ti_fit ${loadaddr}
++#else
++authimage=true
++#endif
+ #if defined(CONFIG_CMD_FASTBOOT)
+ bootargs=root=/dev/ram0 bootside=${bootside}
+ loadimage=fastboot -l ${loadaddr} 0
+@@ -38,19 +43,21 @@ loadimage=
+ 	else
+ 		setexpr rootvol ${bootvol} + 1;
+ 	fi;
++	if test -z "${mmcdev}"; then
++		setenv rootdev /dev/ubiblock0_${bootvol};
++		setenv bootargs_extra "${bootargs_extra} ubi.fm_autoconvert=1 ubi.mtd=ubi,0,0,0,1 ubi.block=0,${bootvol}";
++	else
++		setenv rootdev /dev/mmcblk${mmcdev}p${rootvol};
++	fi;
++	test -z "${fips}" || setenv bootargs_extra "${bootargs_extra} fips=${fips}";
++	test -z "${fips_wifi}" || setenv bootargs_extra "${bootargs_extra} fips_wifi=${fips_wifi}";
+ 	if test -z "${mmcdev}"; then
+ 		ubi part ubi;
+ 		ubi read ${loadaddr} kernel_${bootside} &&
+-#if defined(CONFIG_SUMMIT_KERNEL_ROM_AUTH) && defined(CONFIG_ARCH_K3)
+-			auth_ti_fit ${loadaddr} &&
+-#endif
+-			source ${loadaddr} || reset;
++			run authimage || reset;
+ 	elif test -e mmc ${mmcdev}:${bootvol} kernel.itb; then
+ 		load mmc ${mmcdev}:${bootvol} ${loadaddr} kernel.itb &&
+-#if defined(CONFIG_SUMMIT_KERNEL_ROM_AUTH) && defined(CONFIG_ARCH_K3)
+-			auth_ti_fit ${loadaddr} &&
+-#endif
+-			source ${loadaddr} || reset;
++			run authimage || reset;
+ 	elif test -e mmc ${mmcdev}:${bootvol} fitImage; then
+ 		load mmc ${mmcdev}:${bootvol} ${loadaddr} fitImageVerity.bin &&
+ 			source ${loadaddr} || reset;
+@@ -59,11 +66,12 @@ loadimage=
+ 		echo "No kernel found on ${boot_src} partition ${bootvol}!";
+ 		echo "Please check your SD card or eMMC";
+ 		reset;
+-	fi
++	fi;
++	source ${loadaddr} || true
+ #endif
+ loadregdomain=
+ 	test -z "${RegDomain}" ||
+-		setenv bootargs ${bootargs} brcmfmac.regdomain=${RegDomain}
++		setenv bootargs_extra brcmfmac.regdomain=${RegDomain}
+ RegDomain=US
+ verify=yes
+ version=UBOOTRELEASE

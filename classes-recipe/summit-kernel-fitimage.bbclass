@@ -53,19 +53,20 @@ B = "${WORKDIR}/build"
 # taken from virtual/dtb.
 FIT_EXTERNAL_DTB_OVERLAYS ?= "1"
 
-# Consume this image's own dm-verity boot script directly - no image name
-# or opaque/fixed filename lookup needed, since this is the same recipe.
+# The kernel command line is in /chosen/bootargs of each DTB in the FIT, for the
+# SPL and for U-Boot, which expand ${rootdev} and ${bootside} in it. This image's
+# own dm-verity command line is consumed directly - no image name or opaque/fixed
+# filename lookup needed, since this is the same recipe.
 #
-# Set before requiring image-fitimage.conf below (its `FIT_UBOOT_ENV ?= ""`
-# would otherwise win the race). Points into IMGDEPLOYDIR, not
-# DEPLOY_DIR_IMAGE, since that's where the verity conversion writes the
-# .scr file - it's only copied to DEPLOY_DIR_IMAGE by do_image_complete,
-# which runs after do_compile_fit.
-FIT_UBOOT_ENV ?= "${IMGDEPLOYDIR}/${IMAGE_ROOTFS_VERITY_NAME}.scr"
+# Points into IMGDEPLOYDIR, not DEPLOY_DIR_IMAGE, since that's where the verity
+# conversion writes the .bootargs file - it's only copied to DEPLOY_DIR_IMAGE by
+# do_image_complete, which runs after do_compile_fit.
+FIT_DTB_BOOTARGS_FILE ?= "${IMGDEPLOYDIR}/${IMAGE_ROOTFS_VERITY_NAME}.bootargs"
 
-# File with a kernel command line to put in /chosen/bootargs of each DTB in the
-# FIT, for boot flows without U-Boot, where the boot script does not run
-FIT_DTB_BOOTARGS_FILE ?= ""
+# U-Boot boot script of the FIT, for the U-Boot that does not take the command
+# line from the DTBs. Set before requiring image-fitimage.conf below (its
+# `FIT_UBOOT_ENV ?= ""` would otherwise win the race).
+FIT_UBOOT_ENV ?= ""
 
 # Command that wraps the finished FIT, with its images, for the boot loaders that
 # authenticate it as one blob with a certificate, as in "<cmd> --input <file>

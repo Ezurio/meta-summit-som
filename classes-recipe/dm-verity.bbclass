@@ -59,11 +59,11 @@ verity_setup() {
 
     ln -sf ${output}.scr ${output_link}.scr
 
-    # The same command line for boot flows without the boot script (the SPL
-    # falcon boot, which puts it in /chosen/bootargs). The MMC device is the
-    # only thing it can not know, ${rootdev} is replaced by whoever sets the
-    # command line, along with ${bootside}. The UBI arguments of the NAND are
-    # added by the SPL.
+    # The same command line for the boot flows that take it from the DT (the
+    # SPL falcon boot and U-Boot, which put it in /chosen/bootargs). The MMC
+    # device is the only thing it can not know, ${rootdev} is replaced by
+    # whoever sets the command line, along with ${bootside}. The UBI arguments
+    # of the NAND are added by the SPL or U-Boot.
     {
         printf '%s' "${IMAGE_BOOTSTR}"
         printf ' dm-mod.create="%s" ' "$(verity_table '${rootdev}')"

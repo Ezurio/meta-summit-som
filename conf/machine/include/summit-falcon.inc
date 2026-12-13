@@ -12,9 +12,6 @@
 # summit-falcon override for what differs.
 MACHINEOVERRIDES =. "summit-falcon:"
 
-# There is no boot script to set the command line, the SPL gets it from the DT
-FIT_DTB_BOOTARGS_FILE = "${IMGDEPLOYDIR}/${IMAGE_ROOTFS_VERITY_NAME}.bootargs"
-
 IMAGE_BOOT_FILES:remove:k3 = "u-boot.${UBOOT_SUFFIX}"
 SWUPDATE_IMAGES:remove:k3 = "u-boot.${UBOOT_SUFFIX}"
 

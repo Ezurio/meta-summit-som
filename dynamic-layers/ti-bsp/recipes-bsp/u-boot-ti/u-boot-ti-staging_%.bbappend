@@ -17,6 +17,7 @@ SRC_URI:append:summitsom = " \
     file://0014-carbon-am62l-falcon.patch \
     file://0015-ti-dthev2-sha.patch \
     file://0016-carbon-am62l-sdio-pnp-spl-dt.patch \
+    file://0017-carbon-am62l-bootargs-from-dt.patch \
     ${@bb.utils.contains('MACHINE_FEATURES', 'optee', '', 'file://no-optee.cfg', d)} \
     "
 
