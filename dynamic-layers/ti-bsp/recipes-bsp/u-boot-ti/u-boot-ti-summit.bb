@@ -21,6 +21,11 @@ UBOOT_GIT_BRANCH = "${SUMMIT_PLATFORM_BRANCH}"
 # Binman signs tiboot3, tispl and u-boot.img (custMpk) with the SMPK.
 export KEY_PATH = "${SIG_KEY_PATH}/smpk.key"
 
+# binman reads the public keys that it adds to the DTB of the SPL (dev.crt for
+# the kernel FIT) from here. This later make argument overrides the first
+# BINMAN_INDIRS in EXTRA_OEMAKE.
+EXTRA_OEMAKE:append = " 'BINMAN_INDIRS=${BINMAN_INDIRS} ${SIG_KEY_PATH}'"
+
 # With ENCRYPTED_BOOT = "1" binman also encrypts the images that it signs in
 # tispl.bin and u-boot.img with the SMEK, and the SBL of the combined ROM
 # certificate of tiboot3.bin. The SMEK must be programmed in the device fuses.
@@ -30,7 +35,13 @@ ENV_INCLUDE = ""
 ENV_INCLUDE:k3 = "recipes-bsp/u-boot-summit/u-boot-summit-env.inc"
 
 require ${ENV_INCLUDE}
-require recipes-bsp/u-boot-summit/u-boot-summit-k3-rom-auth.inc
+
+# In falcon boot only the R5 SPL verifies the kernel, the A53 build has no SPL
+# or U-Boot in use
+FIT_SIG_INCLUDE = "recipes-bsp/u-boot-summit/u-boot-summit-kernel-fit-sig.inc"
+FIT_SIG_INCLUDE:k3:summit-falcon = ""
+
+require ${FIT_SIG_INCLUDE}
 
 inherit ${@oe.utils.ifelse( \
     '${CLOUD_HSM_BACKEND}', \

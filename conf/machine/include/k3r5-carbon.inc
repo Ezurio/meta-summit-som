@@ -31,9 +31,13 @@ SIG_KEY_PATH_LOCAL = "${SIG_SUPPORT_PATH}"
 CLOUD_HSM_REQUIRED_ROLES = "KEY FIT UPDATE DERIVE"
 SUMMIT_DERIVED_KEYS = "${SUMMIT_TI_DERIVED_KEYS}"
 
-UBOOT_SIGN_ENABLE = "0"
 UBOOT_SIGN_KEYNAME = "dev"
 UBOOT_SIGN_KEYDIR = "${SIG_KEY_PATH}"
+
+# The R5 SPL gets its own key from binman (u-boot-spl-pubkey-dtb in the R5
+# binman dtsi). uboot-sign would only put the key into u-boot.dtb, which the R5
+# does not use, and deploy it over the A53 one.
+UBOOT_SIGN_ENABLE = "0"
 
 # It's needed to equalize hash for tclib-baremetal with tclib-glibc
 # and as such have sstate cache reuse for native recipies

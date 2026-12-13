@@ -15,6 +15,9 @@ SIG_KEY_PATH ??= "${SIG_KEY_PATH_LOCAL}"
 # "0" requests a FIT signature of the kernel, verified by U-Boot or the Falcon SPL.
 SUMMIT_KERNEL_ROM_AUTH ?= "1"
 
+# The boot loader verifies the FIT signature unless the boot ROM authenticates it.
+UBOOT_SIGN_ENABLE ?= "${@oe.utils.conditional('SUMMIT_KERNEL_ROM_AUTH', '1', '0', '1', d)}"
+
 # "1" encrypts the boot images, whatever the boot method: the kernel FIT of
 # SUMMIT_KERNEL_ROM_AUTH and the containers of U-Boot. HAB needs dek.bin and
 # dek_blob.bin in SIG_SUPPORT_PATH. AHAB needs the blob section of spsdk_ahab.yaml.
