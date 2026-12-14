@@ -172,5 +172,5 @@ addtask sign_kernel_fit after do_compile_fit before do_deploy_fit
 
 inherit ${@oe.utils.ifelse( \
     '${CLOUD_HSM_BACKEND}', \
-    'summit-kernel-fit-rom-auth-key-provider', \
+    'summit-kernel-fit-rom-auth-imx-key-provider', \
     '')}

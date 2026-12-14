@@ -1,5 +1,5 @@
 # Sign the kernel FIT for the secure boot ROM with a Cloud-HSM key provider.
-# Inherited by summit-kernel-fit-rom-auth when CLOUD_HSM_BACKEND is set.
+# Inherited by summit-kernel-fit-rom-auth-imx when CLOUD_HSM_BACKEND is set.
 
 DEPENDS:append = " python3-spsdk-pkcs11-native"
 

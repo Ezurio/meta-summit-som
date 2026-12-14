@@ -24,14 +24,14 @@ inherit ${@oe.utils.ifelse( \
     'fitimage-key-provider-sign', \
     '')}
 
-# Authenticate the kernel with the secure boot ROM instead of a FIT signature
-inherit ${@oe.utils.ifelse( \
-    d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1' and 'k3' in (d.getVar('SOC_FAMILY') or '').split(':'), \
-    'summit-kernel-fit-rom-auth-ti', \
-    oe.utils.ifelse( \
-        d.getVar('SUMMIT_KERNEL_ROM_AUTH') == '1', \
-        'summit-kernel-fit-rom-auth', \
-        ''))}
+# Authenticate the kernel with the secure boot ROM instead of a FIT signature.
+# The class that does it depends on the SoC.
+SUMMIT_KERNEL_ROM_AUTH_CLASS ?= ""
+SUMMIT_KERNEL_ROM_AUTH_CLASS:hab4 = "summit-kernel-fit-rom-auth-imx"
+SUMMIT_KERNEL_ROM_AUTH_CLASS:ahab = "summit-kernel-fit-rom-auth-imx"
+SUMMIT_KERNEL_ROM_AUTH_CLASS:k3 = "summit-kernel-fit-rom-auth-ti"
+
+inherit ${@oe.utils.conditional('SUMMIT_KERNEL_ROM_AUTH', '1', '${SUMMIT_KERNEL_ROM_AUTH_CLASS}', '', d)}
 
 # The FIT do_deploy_fit deploys
 FIT_DEPLOY_SOURCE ?= "${B}/fitImage"
