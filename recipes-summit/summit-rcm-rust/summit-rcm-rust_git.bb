@@ -141,6 +141,8 @@ SUMMIT_RCM_SSL_CERTIFICATE_CHAIN ?= "/etc/summit-rcm/ssl/ca.crt"
 SUMMIT_RCM_SERIAL_PORT ?= "/dev/ttyS2"
 SUMMIT_RCM_BAUD_RATE ?= "3000000"
 
+ADAPTIVE_WW_CFG_FILE ?= ""
+
 MANAGED_SOFTWARE_DEVICES ?= ""
 UNMANAGED_HARDWARE_DEVICES ?= ""
 
@@ -212,6 +214,13 @@ do_install:append() {
         echo "serial_port: ${SUMMIT_RCM_SERIAL_PORT}"
         echo "baud_rate: ${SUMMIT_RCM_BAUD_RATE}"
     } > "${D}${sysconfdir}/summit-rcm.ini"
+
+    if ${@bb.utils.contains('PACKAGECONFIG', 'awm', 'true', 'false', d)}; then
+        {
+            echo "[summit-rcm]"
+            echo "awm_cfg: \"${ADAPTIVE_WW_CFG_FILE}\""
+        } > "${D}${sysconfdir}/summit-rcm-awm.ini"
+    fi
 }
 
 CONFFILES:${PN} += "${sysconfdir}/summit-rcm.ini"
@@ -220,4 +229,5 @@ FILES:${PN} += " \
     ${bindir}/summit-rcm \
     ${sysconfdir}/summit-rcm \
     ${sysconfdir}/summit-rcm.ini \
+    ${sysconfdir}/summit-rcm-awm.ini \
 "
