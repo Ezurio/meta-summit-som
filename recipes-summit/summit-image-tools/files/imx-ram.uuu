@@ -5,11 +5,11 @@ uuu_version 1.4.165
 # U-Boot proper out of the already-downloaded flash.bin.
 SDPS: boot -f flash.bin
 
-# Boot a temporary recovery Linux image. `download` only copies the FIT into
-# DDR; U-Boot still needs an explicit boot command to start it.
-FB: ucmd setenv fastboot_buffer ${loadaddr}
+# Boot a temporary recovery Linux image. `download` copies the FIT into DDR;
+# `continue` ends the fastboot session, so the USB gadget is dropped, and the
+# U-Boot bootcmd then authenticates and boots it.
 FB: download -f kernel.itb
-FB: acmd bootm ${fastboot_buffer}
+FB: continue
 FB: done
 
 # Stream the SWU payload over FBK file-upload and let the gadget side
